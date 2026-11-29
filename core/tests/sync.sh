@@ -662,6 +662,25 @@ reads 6 1102 folder | grep -qx t && ok "... both folders of the loop shared at o
 same "... and the index holds what authz.list gives"
 PSQL -c "DELETE FROM authz.shares WHERE object_id IN ('1100', '1101')" -c "DELETE FROM app.folder_links WHERE folder_id >= 1100" \
   -c "DELETE FROM app.folders WHERE id BETWEEN 1100 AND 1102"
+# a loop moved whole: a ring of ten folders (1201 to 1210), each shown inside the one before, the first inside the last
+# and inside 1200, and 60 folders in a line under the ring. A move of 1200 has them all in the set, and the walk down
+# starts in a loop from one folder at most (a parent in the loop counts when its id is smaller): it started from each
+# folder of the ring but the first, nine more walks of what is below (1,907 rows on 16, 10,061 on 17; the stress
+# suite's moves of 2026-11-29 five times as slow), 629 now. Without index-only scans, which count a row only where
+# they read it in the table, as the visibility map has it: so the count is the rows read (on CI's 17, 1,017 with them)
+PSQL -c "INSERT INTO app.folders (id, org_id, owner_id, name) SELECT g, 1, 1, 'the ring' FROM generate_series(1200, 1210) g" \
+  -c "INSERT INTO app.folder_links SELECT g, g - 1 FROM generate_series(1201, 1210) g" -c "INSERT INTO app.folder_links VALUES (1201, 1210)" \
+  -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) SELECT g, 1, CASE WHEN g = 1211 THEN 1210 ELSE g - 1 END, 1, 'under the ring'
+      FROM generate_series(1211, 1270) g" >/dev/null || bad "a ring of links: its folders"
+ring=$(PSQL -c "SET enable_seqscan = off" -c "SET enable_indexonlyscan = off" -c "BEGIN" -c "UPDATE app.folders SET parent_id = 20 WHERE id = 1200" \
+  -c "CREATE TEMP TABLE read_before AS SELECT $(read_tree) AS n" -c "SET CONSTRAINTS ALL IMMEDIATE" \
+  -c "SELECT $(read_tree) - (SELECT r.n FROM read_before r)" -c "COMMIT" 2>&1)
+[ "$ring" -lt $((12 * 71)) ] 2>/dev/null &&
+  ok "a ring of links moved whole: its commit's work reads $ring rows of the closure table, the walk down starting in the ring from no folder" ||
+  bad "a ring of links moved whole: the walk down started from each folder of the ring" "$ring rows"
+same "... and the index holds what authz.list gives"
+PSQL -c "DELETE FROM app.folder_links WHERE folder_id BETWEEN 1200 AND 1270" -c "DELETE FROM app.folders WHERE id BETWEEN 1211 AND 1270" \
+  -c "DELETE FROM app.folders WHERE id BETWEEN 1200 AND 1210"
 
 echo "-- keyed by folder"
 BY=$(echo "$SYNCED" | sed 's/^sync app.files : view$/sync app.files : view by folder/; s/^sync app.folders$/sync app.folders by folder/')
