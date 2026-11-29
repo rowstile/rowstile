@@ -877,6 +877,7 @@ CREATE TABLE f.note_blocks (note_id bigint NOT NULL REFERENCES f.notes, user_id 
 CREATE TABLE f.memos (id bigint PRIMARY KEY, published boolean NOT NULL DEFAULT false);
 CREATE TABLE f.memo_blocks (memo_id bigint NOT NULL REFERENCES f.memos, user_id bigint NOT NULL REFERENCES f.users);
 CREATE TABLE f.vaults (id bigint PRIMARY KEY);
+CREATE TABLE f.flyers (id bigint PRIMARY KEY, published boolean NOT NULL DEFAULT false);
 INSERT INTO f.users SELECT generate_series(1, 5);
 INSERT INTO f.crews VALUES (1), (2);
 INSERT INTO f.crew_members VALUES (1, 1, false), (1, 2, true), (1, 3, false), (2, 4, false);
@@ -887,6 +888,7 @@ INSERT INTO f.note_blocks VALUES (1, 3), (2, 4);
 INSERT INTO f.memos VALUES (1, true), (2, false);
 INSERT INTO f.memo_blocks VALUES (1, 2);
 INSERT INTO f.vaults VALUES (1);
+INSERT INTO f.flyers VALUES (1, true), (2, false);
 SQL
 cat > "$T/forms.authz" <<EOF
 app role app_user
@@ -925,11 +927,15 @@ type memo = f.memos
 type vault = f.vaults
   can view = nobody
 
+type flyer = f.flyers
+  can view = signed_in and {published}
+
 sync role $ROLE
 sync f.docs : view
 sync f.notes : view
 sync f.memos : view
 sync f.vaults : view
+sync f.flyers : view
 EOF
 said=$(python3 cli/rowstile_cli.py --db "dbname=$FORMS" apply "$T/forms.authz" 2>&1) || { bad "apply the other forms" "$said"; exit 1; }
 FPSQL >/dev/null <<'SQL' || exit 1
@@ -937,7 +943,7 @@ FPSQL >/dev/null <<'SQL' || exit 1
 CREATE FUNCTION public.forms_diff() RETURNS TABLE(type text, usr text, idx text[], listed text[]) LANGUAGE plpgsql AS $$
 DECLARE t text; u text; a text[]; b text[];
 BEGIN
-  FOREACH t IN ARRAY ARRAY['doc', 'note', 'memo', 'vault'] LOOP
+  FOREACH t IN ARRAY ARRAY['doc', 'note', 'memo', 'vault', 'flyer'] LOOP
     FOR u IN SELECT id::text FROM f.users ORDER BY id LOOP
       EXECUTE format('SELECT coalesce(array_agg(DISTINCT r.id::text ORDER BY r.id::text), ''{}'') FROM authz_sync.%I r
                       WHERE r.key IN (SELECT k.key FROM authz_sync.keys k WHERE k.principal_type = ''user'' AND k.principal_id = $1)',
@@ -1010,6 +1016,8 @@ change "box 2, doc 4's holder, given to another owner" "UPDATE f.boxes SET owner
 change "a user blocked from a note they don't own" "INSERT INTO f.note_blocks VALUES (2, 1)"
 change "a note's block lifted" "DELETE FROM f.note_blocks WHERE note_id = 1"
 change "a memo published" "UPDATE f.memos SET published = true WHERE id = 2"
+# (signed_in beside a condition on the row: the condition filters the rows, signed_in gives their key)
+change "a flyer published, which anyone signed in reads" "UPDATE f.flyers SET published = true WHERE id = 2"
 change "a user blocked from the published memo" "INSERT INTO f.memo_blocks VALUES (2, 5)"
 change "the role no longer gives view" "DELETE FROM authz.role_permissions"
 change "a member leaves crew 1" "DELETE FROM f.crew_members WHERE crew_id = 1 AND user_id = 1"
@@ -1339,6 +1347,10 @@ mirrored "a file renamed: its mirror row says the new name, and holds no body"
 PSQL -c "INSERT INTO app.files (id, folder_id, owner_id, name) VALUES (900, 4, 2, 'new')"
 mirrored "a file made: its mirror row, with the readers worked out at commit"
 check "... which name its owner" "SELECT readers LIKE '%\"user:2\"%' FROM authz_sync.file__mirror WHERE id = 900"
+# (the app role writes it, which may not write the mirror: its trigger does, with the owner's rights)
+got=$(PSQL -c "SET authz.user_id = 2" -c "SET ROLE app_user" -c "UPDATE app.files SET name = 'renamed by its owner' WHERE id = 900 RETURNING id" 2>&1)
+[ "$got" = 900 ] && ok "the app role renames it: its trigger writes the mirror, which the app role may not" || bad "a mirrored write by the app role" "$got"
+mirrored "... which says the new name"
 PSQL -c "UPDATE app.files SET id = 901 WHERE id = 900"
 mirrored "its id changed: the mirror row moves with it"
 PSQL -c "DELETE FROM app.files WHERE id = 901"
@@ -1355,6 +1367,8 @@ oid=$(PSQL -c "SELECT 'authz_sync.file__mirror'::regclass::oid")
 out=$(CLI reapply --force 2>&1)
 [ "$(PSQL -c "SELECT 'authz_sync.file__mirror'::regclass::oid")" = "$oid" ] && ok "rowstile reapply keeps the mirror (PowerSync keeps reading it)" || bad "reapply made the mirror again" "$out"
 mirrored "... and works it out again"
+check "lint says nothing of a mirror that has its table's columns" \
+  "SELECT NOT EXISTS (SELECT 1 FROM authz.lint() WHERE object = 'authz_sync.file__mirror')"
 # a column added to the table (the app's migration): applying changes the mirror in place, so the publication that
 # holds it (PowerSync's) keeps it
 pub=$(PSQL -c "CREATE PUBLICATION ${DB}_ps FOR TABLE authz_sync.file__mirror, authz_sync.keys" >/dev/null 2>&1 && echo "${DB}_ps")

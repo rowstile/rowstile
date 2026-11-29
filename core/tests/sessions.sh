@@ -464,6 +464,7 @@ while IFS='|' read -r label what; do
 done <<EOF2
 act_as|SELECT authz.act_as('user', '3')
 login_key|SELECT authz.login_key('$KEY')
+login_jwt|SELECT authz.login_jwt('$(jwt 3)')
 check_invariants, signed in as a bot|SET LOCAL authz.user_id = '1'; SET LOCAL authz.principal_type = 'bot'; SELECT count(*) FROM authz.check_invariants()
 EOF2
 # who, explain and the policy tests switch who is signed in while they ask, then put back the transaction's own: in a

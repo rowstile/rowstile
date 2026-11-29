@@ -233,6 +233,15 @@ sed -i '/^  mask body/d; s/^rules public.Note view public.NoteShown$/rules publi
 run push; is pushed || bad "push the policy without the mask" "$out"
 [ "$(PSQL -c "SELECT has_column_privilege('app_user', 'public.\"Note\"', 'body', 'SELECT'), to_regclass('public.\"NoteShown\"') IS NULL, (SELECT count(*) FROM authz.masked_tables)")" = "t|t|0" ] &&
   ok "the mask taken out: the column is the app role's again, the view is gone" || bad "without the mask" "$out $(PSQL -c "SELECT * FROM authz.masked_tables")"
+# the app role reading the table by a grant of each column instead: the masked one's is taken away, and given back
+PSQL -c 'REVOKE SELECT ON "Note" FROM app_user' \
+  -c "GRANT SELECT ($(PSQL -c "SELECT string_agg(format('%I', attname), ', ') FROM pg_attribute WHERE attrelid = 'public.\"Note\"'::regclass AND attnum > 0 AND NOT attisdropped")) ON \"Note\" TO app_user"
+cp "$T/db/policy.authz" "$T/unmasked.authz"; cp tests/prisma.authz "$T/db/policy.authz"
+run push; is pushed && [ "$(PSQL -c "SELECT has_column_privilege('app_user', 'public.\"Note\"', 'body', 'SELECT'), has_column_privilege('app_user', 'public.\"Note\"', 'title', 'SELECT')")" = "f|t" ] &&
+  ok "a masked column the app role read by a grant of its own: that grant is taken away" || bad "a mask over column grants" "$out"
+cp "$T/unmasked.authz" "$T/db/policy.authz"
+run push; is pushed && [ "$(PSQL -c "SELECT has_column_privilege('app_user', 'public.\"Note\"', 'body', 'SELECT'), has_table_privilege('app_user', 'public.\"Note\"', 'SELECT')")" = "t|f" ] &&
+  ok "... and given back, alone, once the mask is taken out" || bad "the column grant after the mask" "$out"
 run remove --yes
 case "$out" in *'"Folder" was governed by the removed policy, and row-level security is still on'*'"Note" was governed'*removed)
   ok "remove says which tables keep row-level security on, as Postgres writes their names";; *) bad "remove" "$out";; esac
@@ -636,7 +645,7 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$DB7" -c 'CREATE TABLE "Tag" ("tagId" integer 
   -c 'CREATE INDEX ON "Tag" ("ownerId")' -c 'GRANT SELECT, INSERT, UPDATE, DELETE ON "Tag" TO app_user' \
   -c 'INSERT INTO "Tag" VALUES (7, 1), (8, 2)' >/dev/null
 printf '%s\n' "type tag = public.Tag (tagId int)" "  owner : user = ownerId" "  can view = owner" "rules public.Tag" "  select : view" \
-  "sync role authz_capitals_sync" "sync public.Folder : view" "sync public.Tag : view mirrored" | cat tests/prisma.authz - > "$T/synced.authz"
+  "sync role authz_capitals_sync" "sync public.Folder : view" "sync public.Note : view" "sync public.Tag : view mirrored" | cat tests/prisma.authz - > "$T/synced.authz"
 run --db "dbname=$DB7" apply "$T/synced.authz"
 case "$out" in *"synced.authz: applied") ;; *) bad "apply with Folder synced" "$out";; esac
 got=$(psql -X -q -At -d "$DB7" -c 'SELECT string_agg("tagId" || $$ $$ || "ownerId" || $$ $$ || readers, $$, $$ ORDER BY "tagId") FROM authz_sync.tag__mirror' 2>&1)
@@ -646,6 +655,11 @@ psql -X -q -d "$DB7" -c 'UPDATE "Tag" SET "ownerId" = 3 WHERE "tagId" = 8' >/dev
 got=$(psql -X -q -At -d "$DB7" -c 'SELECT readers FROM authz_sync.tag__mirror WHERE "tagId" = 8' -c "SELECT authz.sync_verify()" 2>&1 | paste -sd' ')
 [ "$got" = '["user:3"] t' ] && ok "... its owner changed: the mirror row's readers follow, and the index matches a rebuild (sync_verify reads Tag by its quoted name)" ||
   bad "the mirror of Tag after a change, and sync_verify" "$got"
+# a folder shared: the notes in it, which name it in a column of Note's, are worked out again (Note read by its quoted name)
+got=$(psql -X -q -At -d "$DB7" -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id) VALUES ('folder', '4', 'viewer', 'user', '3')" \
+  -c "SELECT EXISTS (SELECT 1 FROM authz_sync.note__readers r JOIN authz_sync.keys k ON k.key = r.key WHERE r.id = 3 AND k.principal_type = 'user' AND k.principal_id = '3')" \
+  -c "SELECT authz.sync_verify()" 2>&1 | paste -sd' ')
+[ "$got" = 't t' ] && ok "a folder shared: the readers of the notes in it follow, through the column that names it" || bad "a note's readers after its folder is shared" "$got"
 if [ -n "${PGSUPERUSER:-}" ]; then
   psql -X -q -U "$PGSUPERUSER" -d "$DB7" -c 'ALTER TABLE "Folder" OWNER TO authz_capitals_sync' >/dev/null
   got=$(psql -X -q -At -d "$DB7" -c "SELECT object FROM authz.lint() WHERE severity = 'error' AND problem LIKE 'is owned by the sync role%'")
