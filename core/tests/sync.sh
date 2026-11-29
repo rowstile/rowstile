@@ -628,7 +628,8 @@ PSQL -c "UPDATE app.folders SET parent_id = 3 WHERE id = 4" -c "DELETE FROM auth
 # a folder, with the readers worked out from every folder above; 8.9 times the rows above before). Without sequential
 # scans, so that each lookup reads the rows it needs whatever Postgres's costs make of a small table (on 18, a hash
 # join over all of it for the readers' own lookup; and its first count of this one was the old one's, a check by
-# parent pulled into a join that read every folder above). Three thousand folders beside them, so the tree is no toy
+# parent pulled into a join that read every folder above), nor index-only scans, whose count is the rows the
+# visibility map sends them to the table for, not the rows read (the ring's below). Three thousand folders beside them, so the tree is no toy
 PSQL -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name)
   SELECT 1000 + i, 1, CASE WHEN i = 0 THEN 3 ELSE 999 + i END, 1, 'deep ' || i FROM generate_series(0, 59) i" \
   -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name)
@@ -636,7 +637,7 @@ PSQL -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name)
   -c "ANALYZE app.folders, authz_int.\"folder__parent__tree\", authz_int.\"folder__linked_into_parent__tree\""
 read_tree() { echo "(SELECT sum(coalesce(s.idx_tup_fetch, 0) + coalesce(s.seq_tup_read, 0)) FROM pg_stat_xact_user_tables s
   WHERE s.schemaname = 'authz_int' AND s.relname LIKE 'folder\_\_%\_\_tree')"; }
-deep=$(PSQL -c "SET enable_seqscan = off" -c "BEGIN" -c "UPDATE app.folders SET parent_id = 20 WHERE id = 1000" \
+deep=$(PSQL -c "SET enable_seqscan = off" -c "SET enable_indexonlyscan = off" -c "BEGIN" -c "UPDATE app.folders SET parent_id = 20 WHERE id = 1000" \
   -c "CREATE TEMP TABLE read_before AS SELECT $(read_tree) AS n" -c "SET CONSTRAINTS ALL IMMEDIATE" \
   -c "SELECT $(read_tree) - (SELECT r.n FROM read_before r)" -c "COMMIT" 2>&1)
 above=$(PSQL -c "SELECT count(*) FROM authz_int.\"folder__linked_into_parent__tree\" WHERE descendant BETWEEN 1000 AND 1059")
@@ -662,25 +663,35 @@ reads 6 1102 folder | grep -qx t && ok "... both folders of the loop shared at o
 same "... and the index holds what authz.list gives"
 PSQL -c "DELETE FROM authz.shares WHERE object_id IN ('1100', '1101')" -c "DELETE FROM app.folder_links WHERE folder_id >= 1100" \
   -c "DELETE FROM app.folders WHERE id BETWEEN 1100 AND 1102"
-# a loop moved whole: a ring of ten folders (1201 to 1210), each shown inside the one before, the first inside the last
-# and inside 1200, and 60 folders in a line under the ring. A move of 1200 has them all in the set, and the walk down
-# starts in a loop from one folder at most (a parent in the loop counts when its id is smaller): it started from each
-# folder of the ring but the first, nine more walks of what is below (1,907 rows on 16, 10,061 on 17; the stress
-# suite's moves of 2026-11-29 five times as slow), 629 now. Without index-only scans, which count a row only where
+# a loop moved whole: a ring of ten folders (1201 to 1210), each shown inside the one before, the first inside the last,
+# one of them inside 1200, and 60 folders in a line under the ring. A move of 1200 has them all in the set, and the walk
+# down starts in a loop from one folder at most (a parent in the loop counts when its id is smaller): it started from
+# each folder of the ring but the one inside 1200, nine more walks of what is below (1,907 rows on 16, 10,061 on 17; the
+# stress suite's moves of 2026-11-29 five times as slow), 629 now. Without index-only scans, which count a row only where
 # they read it in the table, as the visibility map has it: so the count is the rows read (on CI's 17, 1,017 with them)
-PSQL -c "INSERT INTO app.folders (id, org_id, owner_id, name) SELECT g, 1, 1, 'the ring' FROM generate_series(1200, 1210) g" \
-  -c "INSERT INTO app.folder_links SELECT g, g - 1 FROM generate_series(1201, 1210) g" -c "INSERT INTO app.folder_links VALUES (1201, 1210)" \
-  -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) SELECT g, 1, CASE WHEN g = 1211 THEN 1210 ELSE g - 1 END, 1, 'under the ring'
-      FROM generate_series(1211, 1270) g" >/dev/null || bad "a ring of links: its folders"
-ring=$(PSQL -c "SET enable_seqscan = off" -c "SET enable_indexonlyscan = off" -c "BEGIN" -c "UPDATE app.folders SET parent_id = 20 WHERE id = 1200" \
-  -c "CREATE TEMP TABLE read_before AS SELECT $(read_tree) AS n" -c "SET CONSTRAINTS ALL IMMEDIATE" \
-  -c "SELECT $(read_tree) - (SELECT r.n FROM read_before r)" -c "COMMIT" 2>&1)
-[ "$ring" -lt $((12 * 71)) ] 2>/dev/null &&
-  ok "a ring of links moved whole: its commit's work reads $ring rows of the closure table, the walk down starting in the ring from no folder" ||
-  bad "a ring of links moved whole: the walk down started from each folder of the ring" "$ring rows"
-same "... and the index holds what authz.list gives"
-PSQL -c "DELETE FROM app.folder_links WHERE folder_id BETWEEN 1200 AND 1270" -c "DELETE FROM app.folders WHERE id BETWEEN 1211 AND 1270" \
-  -c "DELETE FROM app.folders WHERE id BETWEEN 1200 AND 1210"
+ring_moved() {   # $1: the folder of the ring shown inside 1200; $2: the most rows the move's commit may read
+  PSQL -c "INSERT INTO app.folders (id, org_id, owner_id, name) SELECT g, 1, 1, 'the ring' FROM generate_series(1200, 1210) g" \
+    -c "INSERT INTO app.folder_links SELECT g, g - 1 FROM generate_series(1202, 1210) g" \
+    -c "INSERT INTO app.folder_links VALUES (1201, 1210), ($1, 1200)" \
+    -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) SELECT g, 1, CASE WHEN g = 1211 THEN 1210 ELSE g - 1 END, 1, 'under the ring'
+        FROM generate_series(1211, 1270) g" -c "$(share folder 1200 6)" >/dev/null || bad "a ring of links: its folders"
+  ring=$(PSQL -c "SET enable_seqscan = off" -c "SET enable_indexonlyscan = off" -c "BEGIN" -c "UPDATE app.folders SET parent_id = 20 WHERE id = 1200" \
+    -c "CREATE TEMP TABLE read_before AS SELECT $(read_tree) AS n" -c "SET CONSTRAINTS ALL IMMEDIATE" \
+    -c "SELECT $(read_tree) - (SELECT r.n FROM read_before r)" -c "COMMIT" 2>&1)
+  [ "$ring" -lt "$2" ] 2>/dev/null &&
+    ok "a ring of links shown inside 1200 at $1, moved whole: its commit's work reads $ring rows of the closure table" ||
+    bad "a ring of links shown inside 1200 at $1, moved whole: the walk down started from each folder of the ring" "$ring rows"
+  reads 6 1270 folder | grep -qx t && ok "... the folder at the bottom is read by those 1200 is shared with" ||
+    bad "a ring of links shown inside 1200 at $1" "user 6 doesn't read folder 1270 through the index"
+  same "... and the index holds what authz.list gives"
+  PSQL -c "DELETE FROM authz.shares WHERE object_id = '1200'" -c "DELETE FROM app.folder_links WHERE folder_id BETWEEN 1200 AND 1270" \
+    -c "DELETE FROM app.folders WHERE id BETWEEN 1211 AND 1270" -c "DELETE FROM app.folders WHERE id BETWEEN 1200 AND 1210"
+}
+ring_moved 1201 $((12 * 71))
+# entered from outside at a folder of the ring that isn't its least (1205): that one has a parent that counts (1200),
+# and so does each after it, down to 1210; 1201's only parent in the set is 1210, in the loop and greater, so the walk
+# starts from it as well as from 1200: two walks, the second of what is below 1201 (769 rows), never one for each folder
+ring_moved 1205 $((2 * 12 * 71))
 
 echo "-- keyed by folder"
 BY=$(echo "$SYNCED" | sed 's/^sync app.files : view$/sync app.files : view by folder/; s/^sync app.folders$/sync app.folders by folder/')
