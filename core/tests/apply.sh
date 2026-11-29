@@ -208,6 +208,13 @@ run apply "$T/meant.authz" --force
 case "$out" in *"cascade from app.folders: no foreign key of app.files to app.folders deletes or changes rows of app.files (ON DELETE CASCADE, SET NULL or SET DEFAULT, ON UPDATE SET NULL or SET DEFAULT): remove the line [AZ625]"*)
   [ $rc -ne 0 ] && ok "a cascade line that names no foreign key that acts is refused (AZ625)" || bad "no key: exit" "$rc";;
   *) bad "a cascade line that names no key" "$out";; esac
+# a column the line names that the table hasn't, a system column's name too (xmin): said as such, not as a key
+sed 's/^rules app.files$/rules app.files\n  cascade from app.users (xmin)/' "$T/docs.authz" > "$T/xmin.authz"
+run apply "$T/xmin.authz"
+case "$out" in *"xmin"*"[AZ601]"*)
+  case "$out" in *"[AZ625]"*) bad "a system column's name counted as a column of the line" "$out";;
+    *) ok "a cascade line naming a column the table hasn't (xmin) is that mistake alone (AZ601)";; esac;;
+  *) bad "a cascade line naming xmin" "$out";; esac
 sed '/^rules app.files$/,/^$/d' "$T/docs.authz" > "$T/nofiles.authz"
 run apply "$T/nofiles.authz"
 case "$out" in *"app.files has no rules any more, and row-level security is still on, so the app role sees none of its rows"*"$T/nofiles.authz: applied")

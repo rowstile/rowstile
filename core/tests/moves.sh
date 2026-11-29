@@ -182,9 +182,13 @@ PSQL -c "UPDATE app.folders SET parent_id = 2000 WHERE id = $F"
   echo "ok    a move of $below folders locks what it touches: the type's row is as it was" ||
   { echo "FAIL  a move of $below folders, with no setting: the type's row went from $was to $(whole)"; fails=$((fails + 1)); }
 setting 100
+# (the stripes' rows a write updates, summed: one that takes the whole type updates none of them)
+stripes() { PSQL -c "SELECT format('SELECT sum(n) FROM authz_int.%I WHERE type = ''folder''', c.relname) FROM pg_class c
+                     WHERE c.relnamespace = 'authz_int'::regnamespace AND c.relname LIKE 'tree\\_locks\\_%' AND c.relkind = 'r'" | PSQL; }
+striped=$(stripes)
 PSQL -c "UPDATE app.folders SET parent_id = 1000 WHERE id = $F"
-[ "$(whole)" -gt "$was" ] && echo "ok    with the setting at 100, the same move takes the whole type" ||
-  { echo "FAIL  with the setting at 100, a move of $below folders left the type's row as it was"; fails=$((fails + 1)); }
+[ "$(whole)" -gt "$was" ] && [ "$(stripes)" = "$striped" ] && echo "ok    with the setting at 100, the same move takes the whole type, and no stripe's row" ||
+  { echo "FAIL  with the setting at 100, a move of $below folders: the type's row from $was to $(whole), the stripes' from $striped to $(stripes)"; fails=$((fails + 1)); }
 was=$(whole)
 PSQL -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) VALUES (9004, 1, $G, 5, 'small')"
 [ "$(whole)" = "$was" ] && echo "ok    ... and a folder made still locks what it touches" ||

@@ -298,6 +298,23 @@ check "a key under 2048 bits signs nothing here" "f" "$(rsa_ok "decode('$(hex "$
 EM="decode('0001' || repeat('ff', 202) || '003031300d060960864801650304020105000420', 'hex') || sha256($MSG)"
 check "an exponent other than 65537 is refused" "f|f" \
   "RESET ROLE; SELECT concat_ws('|', authz_int.rsa_ok($EM, $N, 1, $MSG), authz_int.rsa_ok($SIG, $N, 3, $MSG))"
+# the least modulus a signature's length allows, its first byte 01 and every other 00: 2^2048 for 257 bytes. Its
+# odd numbers below it are a group of order 2^2047, prime to 65537: a message whose encoding is odd has a signature
+EDGE=$(python3 - <<'PY'
+import hashlib
+n, prefix = 2**2048, bytes.fromhex("0001" + "ff" * 203 + "003031300d060960864801650304020105000420")
+for i in range(100):
+    em = int.from_bytes(prefix + hashlib.sha256(f"edge {i}".encode()).digest(), "big")
+    if em % 2:
+        s = pow(em, pow(65537, -1, 2**2046), n)
+        assert pow(s, 65537, n) == em
+        print(f"edge {i}", s.to_bytes(257, "big").hex())
+        break
+PY
+)
+read -r _ edge_i edge_sig <<< "$EDGE"
+check "a modulus of the signature's length is taken from its least, 01 then zeros" "t" \
+  "$(rsa_ok "decode('$edge_sig', 'hex')" "authz_int.b2n(decode('01' || repeat('00', 256), 'hex'))" "convert_to('edge $edge_i', 'UTF8')")"
 
 echo "-- JWT (RS256): the provider's keys stored by the owner, a token checked against the key it names"
 jwks() {  # a key set of the keys made above: each argument is bits:kid[:more members, as JSON] (kid -: none)
@@ -334,6 +351,13 @@ SET=$(jwks 2048:k1 '3072:k2:{"use": "sig", "alg": "RS256"}' '4096:ec:{"kty": "EC
 check "the owner stores the provider's key set: each key added, or skipped and why" \
   "ec:skipped:not an RSA key | enc:skipped:not a key for signatures | ops:skipped:not a key for signatures | rs512:skipped:for another algorithm than RS256 | short:skipped:a modulus under 2048 bits or over 4096 | e3:skipped:an exponent other than 65537 | k1:skipped:the same kid as a key before it | junk:skipped:no modulus and exponent in base64url | k1:added | k2:added" \
   "$(set_jwks "$SET")"
+# the bounds themselves: 2^2047 is a 2048-bit modulus, 2^4096 one of 4097 bits (each built as bytes, base64url)
+BOUNDS=$(python3 -c 'import base64, json
+b = lambda n: base64.urlsafe_b64encode(n.to_bytes((n.bit_length() + 7) // 8, "big")).rstrip(b"=").decode()
+print(json.dumps({"keys": [{"kty": "RSA", "kid": k, "n": b(n), "e": "AQAB"} for k, n in (("least", 2**2047), ("over", 2**4096))]}))')
+check "... a modulus of 2048 bits from its least, and none of 4097" \
+  "over:skipped:a modulus under 2048 bits or over 4096 | k1:removed | k2:removed | least:added" \
+  "RESET ROLE; BEGIN; SELECT string_agg(concat_ws(':', kid, change, why), ' | ' ORDER BY i) FROM authz.set_jwks('$BOUNDS') WITH ORDINALITY AS t(kid, change, why, i); ROLLBACK;"
 expect_code "the app role cannot store keys" "42501: permission denied for function set_jwks" -c "SELECT authz.set_jwks('$SET')"
 expect_code "... nor read them" "42501: permission denied for table jwt_keys" -c "SELECT count(*) FROM authz.jwt_keys"
 check "a token signed by a stored key signs in as bob, with its scope" "2|read" \

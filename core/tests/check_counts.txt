@@ -2,9 +2,9 @@
 # run to it (tests/check_counts.py): fewer or more fails, so that a count that changes is in the diff. After adding
 # or taking away checks on purpose, write the new count here, or python3 tests/check_counts.py --write LOG.
 adversarial 129
-apply 178
-capitals 113
-children 193
+apply 179
+capitals 116
+children 194
 cli 212
 concurrency 45
 confidence 66
@@ -17,7 +17,7 @@ docs 53
 governance 304
 hand answers 439
 hand answers, kept names 439
-identity 150
+identity 152
 interleavings 2088
 interleavings (read committed, boxes) 10
 interleavings (read committed, cross) 21
@@ -32,7 +32,7 @@ interleavings (read committed, shown) 21
 invariance of the fixed policies 27
 keep unchanged trees 17
 language server 149
-masks 39
+masks 40
 mcp 79
 migrate vs apply 110
 migrations 87
@@ -44,10 +44,10 @@ reference 35
 review 60
 scenario 95
 scim 280
-signed sessions 121
+signed sessions 122
 small policies 4
 studio 244
-sync index 281
+sync index 285
 tools 45
 unit 799
 upgrade 71

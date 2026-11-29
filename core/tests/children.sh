@@ -511,6 +511,12 @@ same "a rule's current_user is the role that writes, as in a policy, where a rul
 same "... and where its refusal says why" \
   "$(D=$DB4 PSQL -v VERBOSITY=default -c "SET authz.user_id = 1" -c "SET ROLE app_user" -c "UPDATE ch.jobs SET owner_id = 2 WHERE id = 3" 2>&1 | grep -E 'current_user|state' | tr '\n' '|')" \
   "ERROR:  changing owner_id of ch.jobs 3 needs: {current_user = 'app_user'} and {this.state <> 'kept'}|DETAIL:  no   update owner_id : {current_user = 'app_user'} and {this.state <> 'kept'}  (line 91)|  yes  {current_user = 'app_user'}|  no   {this.state <> 'kept'}|"
+# a table under another type's table may be a type's table itself: a TRUNCATE of the table above empties it too, and
+# its own trigger says so, though the table above has none of its type's to say it for it
+{ cat "$T/virtual.authz"; printf '\ntype archive = ch.docs_old\n  owner : user = owner_id\n  can see = owner\n'; } > "$T/under.authz"
+out=$(python3 cli/rowstile_cli.py --db "dbname=$DB4" apply "$T/under.authz" --force 2>&1) || bad "a type on a table under another's: applying" "$out"
+same "TRUNCATE ch.docs: a line for docs, and one for the archives stored under it, by their type's own trigger" \
+  "$(D=$DB4 PSQL -c "BEGIN" -c "TRUNCATE ch.docs" -c "$emptied" -c "ROLLBACK")" "doc ch.docs, archive ch.docs_old"
 dropdb --if-exists "$DB4" 2>/dev/null
 
 echo "-- the sync index (a preview): what is written through a partition, or a table that inherits, reaches it"

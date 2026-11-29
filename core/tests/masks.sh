@@ -89,6 +89,15 @@ PSQL -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_typ
 out=$(python3 compile_policy.py $T/nomask.authz --diff | PGOPTIONS="-c client_min_messages=error" psql -X -q -d "$DB" 2>&1)
 case "$out" in *"gains  | 00000000-0000-4000-8000-000000000002 | mt.docs | column body readable"*) ok "removing the mask: a viewer gains the text";;
   *) bad "diff without the mask" "$out";; esac
+# (read through the rule on mt.docs alone, not another table's: one that anyone may read, beside a user who reads no doc)
+PSQL -c "INSERT INTO mt.users VALUES ('00000000-0000-4000-8000-000000000003')" >/dev/null
+printf '\nrules mt.users\n  select : anyone\n' | cat $T/nomask.authz - > $T/nomask_open.authz
+out=$(python3 compile_policy.py $T/nomask_open.authz --diff | PGOPTIONS="-c client_min_messages=error" psql -X -q -d "$DB" 2>&1)
+got=$(printf '%s\n' "$out" | grep -E -- "-[0-9a-f]{12} \| mt.docs +\| column body readable")
+case "$got" in *"-000000000002 | mt.docs "*) [ "$(printf '%s\n' "$got" | wc -l)" = 1 ] &&
+  ok "... and no one else does, though another table's rule lets anyone read it" || bad "the users gaining the text" "$got";;
+  *) bad "the users gaining the text, beside an open table" "$out";; esac
+PSQL -c "DELETE FROM mt.users WHERE id = '00000000-0000-4000-8000-000000000003'" >/dev/null
 # a mask of a column the table doesn't have (a typo): the preview names the policy's line, as applying does
 sed 's/^  mask body : edit /  mask bodyx : edit /' tests/multi.authz > $T/masks_typo.authz
 out=$(python3 cli/rowstile_cli.py --db "dbname=$DB" diff $T/masks_typo.authz 2>&1); rc=$?
