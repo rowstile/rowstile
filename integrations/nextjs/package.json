@@ -8,7 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.0",
+    "@neondatabase/serverless": "^1.2.1",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "@rowstile/client": "*",
@@ -18,7 +18,7 @@
     "@rowstile/postgres": "*",
     "@rowstile/prisma": "*",
     "@rowstile/react": "*",
-    "bullmq": "^6.5.3",
+    "bullmq": "^6.7.8",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^5.11.1",
     "next": "^16.4.6",
@@ -35,7 +35,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^4.1.11",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "jsdom": "^27",
     "prisma": "7.10.0",
     "vitest": "^4.1.11"
