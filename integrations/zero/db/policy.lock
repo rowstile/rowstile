@@ -175,7 +175,7 @@ function authz_int."folder__parent__tree_compute"(p_ids integer[]) | 007afb3ee2a
 function authz_int."folder__parent__tree_on_rows"() | a59654bf9ae5 shape=51fa243d tree=folder__parent__tree
 function authz_int."folder__parent__tree_on_truncate"() | 0f865e70e08f shape=0a5b3c22 tree=folder__parent__tree
 function authz_int."folder__parent__tree_rebuild"() | dd1b3c27cd34 shape=506d5965 tree=folder__parent__tree
-function authz_int."folder__parent__tree_refresh"(p_ids integer[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach integer[], p_held boolean) | 6126dca2fea3 shape=4c436375 tree=folder__parent__tree
+function authz_int."folder__parent__tree_refresh"(p_ids integer[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach integer[], p_held boolean) | f0ad43994e04 shape=4c436375 tree=folder__parent__tree
 function authz_int."folder__parent__tree_shift"(p_ids integer[], p_below integer[]) | cf379de69144 shape=84b108f7 tree=folder__parent__tree
 function authz_int."folder__parent__tree_verify"() | d0c519097eb4 shape=25e0fa0b tree=folder__parent__tree
 function authz_int."folder__team__who"(p_id integer) | 402ec4c3ef0e shape=20fa3359
@@ -313,7 +313,7 @@ function authz_int.sync_spread(p_tx bigint, p_round int) | e2fc0fcb272b shape=53
 function authz_int.takes_members(p_relation text) | 6e76b006e719 shape=f124a374
 function authz_int.token_note(p_token text, p_n numeric) | bf3b1de8e7ea shape=f63a2312
 function authz_int.tree_lock(p_type text, p_write text[], p_under text[], p_hung text[], p_held int[], p_wait boolean, OUT o_held int[], OUT o_short int) | d0259ec145fd shape=82775bfa
-function authz_int.tree_lock_all(p_type text) | 8669729aa69e shape=c79f2bf0
+function authz_int.tree_lock_all(p_type text) | a58b72bb6177 shape=c79f2bf0
 function authz_int.tree_lock_one(p_type text, p_id text, p_under text[], p_hung text[]) | 8a393e5e7545 shape=b85d6405
 function authz_int.tree_locks_gone() | 996db4e93f8b shape=f6bf2f92
 function authz_int.truncate_once(p_relid oid, p_key text, p_before boolean) | b8b9cd8950d0 shape=2dde8aeb

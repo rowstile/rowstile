@@ -351,6 +351,13 @@
       "when": 1794991765004,
       "tag": "0049_authz_serializable_tree_writes_take_their_type",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796278725835,
+      "tag": "0050_authz_tree_writes_queue",
+      "breakpoints": true
     }
   ]
 }
