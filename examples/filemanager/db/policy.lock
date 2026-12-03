@@ -313,7 +313,7 @@ function authz_int."folder__parent__tree_compute"(p_ids bigint[]) | b44fd5cc084e
 function authz_int."folder__parent__tree_on_rows"() | 07d6c90705c9 shape=51fa243d tree=folder__parent__tree
 function authz_int."folder__parent__tree_on_truncate"() | 0f865e70e08f shape=0a5b3c22 tree=folder__parent__tree
 function authz_int."folder__parent__tree_rebuild"() | 0cc13f27e4ae shape=506d5965 tree=folder__parent__tree
-function authz_int."folder__parent__tree_refresh"(p_ids bigint[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach bigint[], p_held boolean) | bcf592e87033 shape=5e63f55f tree=folder__parent__tree
+function authz_int."folder__parent__tree_refresh"(p_ids bigint[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach bigint[], p_held boolean) | 58889eb67c8e shape=5e63f55f tree=folder__parent__tree
 function authz_int."folder__parent__tree_shift"(p_ids bigint[], p_below bigint[]) | 1cb0e3c12da3 shape=297a635d tree=folder__parent__tree
 function authz_int."folder__parent__tree_verify"() | b50dba0eb547 shape=25e0fa0b tree=folder__parent__tree
 function authz_int."folder__share__has"(p_id bigint) | e38c330c426c shape=4d0f0a80
@@ -353,7 +353,7 @@ function authz_int."group__parent__tree_compute"(p_ids uuid[]) | 5515865814d7 sh
 function authz_int."group__parent__tree_on_rows"() | ba6d408d58c6 shape=b6d1bd3a tree=group__parent__tree
 function authz_int."group__parent__tree_on_truncate"() | fd469b1c4d78 shape=182aac12 tree=group__parent__tree
 function authz_int."group__parent__tree_rebuild"() | 885100c7e00d shape=5ce164bb tree=group__parent__tree
-function authz_int."group__parent__tree_refresh"(p_ids uuid[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach uuid[], p_held boolean) | f650376144ba shape=5720307f tree=group__parent__tree
+function authz_int."group__parent__tree_refresh"(p_ids uuid[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach uuid[], p_held boolean) | ea76855d4cd4 shape=5720307f tree=group__parent__tree
 function authz_int."group__parent__tree_shift"(p_ids uuid[], p_below uuid[]) | 4270d91ce889 shape=c8088955 tree=group__parent__tree
 function authz_int."group__parent__tree_verify"() | e4aabba3b5d8 shape=d98700d2 tree=group__parent__tree
 function authz_int."membership__col_audit_del"() | 4bca6074faec shape=41bc195b
@@ -462,7 +462,7 @@ function authz_int.subject_key(p_type text, p_id text, p_relation text) | fda03b
 function authz_int.takes_members(p_relation text) | ac49633a7477 shape=f124a374
 function authz_int.token_note(p_token text, p_n numeric) | bf3b1de8e7ea shape=f63a2312
 function authz_int.tree_lock(p_type text, p_write text[], p_under text[], p_hung text[], p_held int[], p_wait boolean, OUT o_held int[], OUT o_short int) | d0259ec145fd shape=82775bfa
-function authz_int.tree_lock_all(p_type text) | 8669729aa69e shape=c79f2bf0
+function authz_int.tree_lock_all(p_type text) | a58b72bb6177 shape=c79f2bf0
 function authz_int.tree_lock_one(p_type text, p_id text, p_under text[], p_hung text[]) | 8a393e5e7545 shape=b85d6405
 function authz_int.tree_locks_gone() | 996db4e93f8b shape=f6bf2f92
 function authz_int.truncate_once(p_relid oid, p_key text, p_before boolean) | b8b9cd8950d0 shape=2dde8aeb

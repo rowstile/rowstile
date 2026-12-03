@@ -495,7 +495,7 @@ function authz_int."team__parent__tree_compute"(p_ids uuid[]) | 8b0987c462cc sha
 function authz_int."team__parent__tree_on_rows"() | c3032b964f30 shape=cdbdd025 tree=team__parent__tree
 function authz_int."team__parent__tree_on_truncate"() | 82352905632c shape=8d79087c tree=team__parent__tree
 function authz_int."team__parent__tree_rebuild"() | 544623fd8e2c shape=2cb50913 tree=team__parent__tree
-function authz_int."team__parent__tree_refresh"(p_ids uuid[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach uuid[], p_held boolean) | 1e32153f18a5 shape=2422c629 tree=team__parent__tree
+function authz_int."team__parent__tree_refresh"(p_ids uuid[], p_shift boolean, p_loops boolean, p_plain boolean, p_reach uuid[], p_held boolean) | 4c186e605738 shape=2422c629 tree=team__parent__tree
 function authz_int."team__parent__tree_shift"(p_ids uuid[], p_below uuid[]) | f95da29c97a8 shape=fda60fe3 tree=team__parent__tree
 function authz_int."team__parent__tree_verify"() | 8f88d9e509b5 shape=ee629c2f tree=team__parent__tree
 function authz_int."team__view__who"(p_id uuid) | e48860078a0c shape=6114fae6
@@ -648,7 +648,7 @@ function authz_int.sync_spread(p_tx bigint, p_round int) | f116469dbb8d shape=53
 function authz_int.takes_members(p_relation text) | 953cc1197032 shape=f124a374
 function authz_int.token_note(p_token text, p_n numeric) | bf3b1de8e7ea shape=f63a2312
 function authz_int.tree_lock(p_type text, p_write text[], p_under text[], p_hung text[], p_held int[], p_wait boolean, OUT o_held int[], OUT o_short int) | d0259ec145fd shape=82775bfa
-function authz_int.tree_lock_all(p_type text) | 8669729aa69e shape=c79f2bf0
+function authz_int.tree_lock_all(p_type text) | a58b72bb6177 shape=c79f2bf0
 function authz_int.tree_lock_one(p_type text, p_id text, p_under text[], p_hung text[]) | 8a393e5e7545 shape=b85d6405
 function authz_int.tree_locks_gone() | 996db4e93f8b shape=f6bf2f92
 function authz_int.truncate_once(p_relid oid, p_key text, p_before boolean) | b8b9cd8950d0 shape=2dde8aeb
