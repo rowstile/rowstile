@@ -155,6 +155,50 @@ check "the move is in, with the late folder below it, and the inheritance tables
   "SELECT (SELECT parent_id FROM app.folders WHERE id = $m) = $t AND authz.verify()
      AND EXISTS (SELECT 1 FROM authz_int.\"folder__parent__tree\" WHERE descendant = $y AND ancestor = $t)"
 
+echo "-- 4c. READ COMMITTED: a write to the whole type, waiting, is not passed by writes that come after it"
+# A write of more objects than the limit locks every stripe of the type to update. Postgres gives a row shared to a
+# session that asks while another waits to update it, so writes that share a stripe one after another, each before
+# the last ends, would keep the whole type's write waiting for ever (the nightly of 2026-12-02: 552 s, and one
+# stopped at 600). A write that comes after it waits for it. Folders are chosen by where their lock rows stand: the
+# third write's own stripe after the first's and its folder's, so that the whole type's write hasn't reached it yet
+reset
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -c "INSERT INTO authz.settings VALUES ('tree_lock_limit', '1')" || fails=$((fails + 1))
+read -r x a b <<< "$(psql -X -Atq -F ' ' -d "$DB" -c "WITH s AS (
+    SELECT g AS id, hashtext(g::text) & ($STRIPES - 1) AS s, (hashtext(g::text) >> 12) & ($BORN - 1) AS born
+    FROM generate_series(2000, 2999) g)
+  SELECT x.id, a.id, b.id FROM s x, s a, s b
+  WHERE x.s < 300 AND a.s < 300 AND x.s <> a.s AND b.s > 600 AND a.born <> b.born
+  ORDER BY x.id, a.id, b.id LIMIT 1")"
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) VALUES
+  ($x, 1, 1, 1, 'shared'), (3001, 1, 1, 1, 'moved whole'), (3002, 1, 3001, 1, 'in it'), (3003, 1, 1, 1, 'target')" ||
+  fails=$((fails + 1))
+PGAPPNAME=authz_conc_a psql -X -q -d "$DB" > "$out" 2>&1 <<SQL &
+BEGIN;
+INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) VALUES ($a, 1, $x, 1, 'first');
+$HOLD;
+COMMIT;
+SQL
+held authz_conc_a
+PGAPPNAME=authz_conc_w psql -X -q -d "$DB" -c "UPDATE app.folders SET parent_id = 3003 WHERE id = 3001" > "$out.w" 2>&1 &
+blocked authz_conc_w            # two folders, over the limit: the whole type, behind the first write
+PGAPPNAME=authz_conc_b psql -X -q -d "$DB" \
+  -c "INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) VALUES ($b, 1, $x, 1, 'third')" > "$out.b" 2>&1 &
+third=$!
+until_waits authz_conc_b Lock & waiting=$!
+while kill -0 "$waiting" 2>/dev/null && kill -0 "$third" 2>/dev/null; do sleep 0.1; done
+# (the third write done first: it didn't wait, and the wait for it to is over)
+kill -0 "$waiting" 2>/dev/null && kill "$waiting" 2>/dev/null
+if wait "$waiting"; then
+  echo "ok    a write that comes after a write to the whole type waits for it"
+else
+  echo "FAIL  a write passed a write to the whole type waiting before it: $(head -c 300 "$out.b")"; fails=$((fails + 1))
+fi
+go; wait
+check "the three writes are in, and the inheritance tables match a rebuild" \
+  "SELECT (SELECT count(*) FROM app.folders WHERE id IN ($a, $b)) = 2
+     AND (SELECT parent_id FROM app.folders WHERE id = 3001) = 3003 AND authz.verify()"
+psql -X -q -d "$DB" -c "DELETE FROM authz.settings WHERE key = 'tree_lock_limit'"
+
 echo "-- 5. sharing a file while someone deletes it"
 reset
 psql -X -q -d "$DB" -c "INSERT INTO app.files (id, folder_id, owner_id, name) VALUES (40, 4, 1, 'doomed.md')"

@@ -810,6 +810,7 @@ CREATE FUNCTION authz_int.tree_lock_all(p_type text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
 DECLARE v_narrow boolean; v_n bigint;
 BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(1919907700, pg_catalog.hashtext(p_type));
   UPDATE authz_int.locks l SET n = l.n + 1 WHERE l.type = p_type RETURNING l.narrow INTO v_narrow;
   IF NOT FOUND THEN
     PERFORM authz_int.tree_locks_gone();
@@ -2348,6 +2349,9 @@ DECLARE
   locked bigint[]; locked_under text[]; locked_hung text[]; seen bigint[]; most int;
 BEGIN
   IF coalesce(cardinality(p_ids), 0) = 0 THEN RETURN; END IF;
+  -- (the type's place in the queue of its tree writes, before any lock row: one that comes after a write to
+  -- the whole type waits for it)
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(1919907700, pg_catalog.hashtext('doc'));
   IF p_plain THEN
     IF cardinality(p_ids) = 1 AND p_ids[1] IS NOT NULL THEN
       -- (one row, nothing hanging under it: the short way to the same lock rows)
