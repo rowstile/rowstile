@@ -314,7 +314,7 @@ function authz_int.subject_key(p_type text, p_id text, p_relation text) | fda03b
 function authz_int.sync_commit() | 2a3840a9a87b shape=88d2f2c3
 function authz_int.sync_dirty(p_type text, p_ids text[]) | 2e4d509b9a8f shape=420df95d
 function authz_int.sync_mirrors_match() | 068f0b4c9f78 shape=904bb248
-function authz_int.sync_process() | bc551ba0e142 shape=bbf006cf
+function authz_int.sync_process() | 3d4d1dedb276 shape=bbf006cf
 function authz_int.sync_refresh(p_hash text, p_force boolean) | 391b3f63b12b shape=5328af1d
 function authz_int.sync_spread(p_tx bigint, p_round int) | e2fc0fcb272b shape=53f27788
 function authz_int.takes_members(p_relation text) | 6e76b006e719 shape=f124a374

@@ -9628,6 +9628,7 @@ BEGIN
   IF current_setting('transaction_isolation') IN ('repeatable read', 'serializable') THEN
     -- a snapshot older than another's index write: a serialization error, rather than readers worked out from
     -- what it can't see
+    PERFORM pg_catalog.pg_advisory_xact_lock(1919907701, 0);
     PERFORM 1 FROM authz_int.sync_stripes s ORDER BY s.stripe FOR UPDATE;
     UPDATE authz_int.sync_stripes SET n = n;
     v_round := authz_int.sync_spread(v_tx, 0);
@@ -9638,7 +9639,13 @@ BEGIN
     -- rows of anything new are taken too, until there is none. A later pass may need a lock row below one it holds
     -- (or one it holds shared, now to write): taken out of order, two writers could wait on each other, so it takes
     -- those only if nobody holds them (NOWAIT); when one is held, it lets go of every lock row it took (the block's
-    -- subtransaction rolled back) and takes them all again, in order
+    -- subtransaction rolled back) and takes them all again, in order. First, outside that block, its place in the
+    -- queue (SYNC_QUEUE): its own when it changed every row of a type (a TRUNCATE), so that it locks every lock row
+    IF EXISTS (SELECT 1 FROM authz_int.sync_todo x WHERE x.txid = v_tx AND x.id = '*') THEN
+      PERFORM pg_catalog.pg_advisory_xact_lock(1919907701, 0);
+    ELSE
+      PERFORM pg_catalog.pg_advisory_xact_lock_shared(1919907701, 0);
+    END IF;
     LOOP
       BEGIN
         v_mode := array_fill(0, ARRAY[4096]);
