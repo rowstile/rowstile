@@ -16,6 +16,12 @@ still change where using it shows a need. Before 1.0, a minor release (0.2.0) ma
 
 ### Fixed
 
+- A tree write to a whole type (one of more objects than `tree_lock_limit`) no longer waits for minutes while
+  smaller writes go past it. It locks every stripe of the type, and Postgres lets a write share a stripe while
+  another waits to lock it, so small writes that kept a stripe shared, each starting before the last ended, could
+  keep it waiting for good: under 16 busy writers in READ COMMITTED, 552 s, and another stopped by a 600 s
+  statement timeout. Each tree write now first takes its type's place in a queue, so a write that comes after a
+  write to the whole type waits for it.
 - The sync index (a preview) works out a big move at commit in under half the time: it writes only the rows of
   what each folder gives and inherits that change, where it wrote them all again, and finds each object a change
   reaches once. A move of 2,777 folders took 10.5 s at commit, now 4.3 s. Such a move holds its type's tree locks

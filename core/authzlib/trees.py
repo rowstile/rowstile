@@ -52,6 +52,42 @@ STRIPES = 1024
 BORN = 4
 SLOTS = STRIPES * (BORN + 1)
 TREE_LOCKS = f"authz_int.tree_locks_{STRIPES}_{BORN}"
+# Before any lock row, a tree write takes its type's place in a queue: an advisory lock (this number, and the hash of
+# the type's name), shared for a write that locks only what it touches, its own for a write to the whole type. Postgres
+# gives a row shared to a session that asks while another waits to update it, so writes sharing a stripe one after
+# another, each before the last ends, kept a write to the whole type waiting on the stripes for minutes (the stress
+# suite's nightly, 2026-12-02). Its lock manager queues each lock asked for behind those asked for before that it
+# conflicts with: a write that comes after a write to the whole type waits for it
+TREE_QUEUE = 1919907700
+
+
+def tree_queue_sql(type_sql: str, whole: bool) -> str:
+    """The statement that takes a type's place in the tree writes' queue (TREE_QUEUE): `whole`, the type's own."""
+    how = "" if whole else "_shared"
+    return f"PERFORM pg_catalog.pg_advisory_xact_lock{how}({TREE_QUEUE}, pg_catalog.hashtext({type_sql}));"
+
+
+# A tree's refresh takes its type's place in the queue, shared, before any lock row (and outside the block that lets
+# go of the lock rows). It changes nothing a tree holds, so the hash that decides whether a tree is kept leaves it out
+# (remember_tree, TREE_QUEUE_LINES): a tree applied before it was written is kept
+TREE_QUEUE_NOTE = (
+    "\n  -- (the type's place in the queue of its tree writes, before any lock row: one that comes after a write to"
+    "\n  -- the whole type waits for it)"
+)
+
+
+def tree_queue(type_sql: str) -> str:
+    """The lines of a tree's refresh that take its type's place in the queue, shared."""
+    return f"{TREE_QUEUE_NOTE}\n  {tree_queue_sql(type_sql, False)}"
+
+
+TREE_QUEUE_LINES = re.compile(
+    re.escape(TREE_QUEUE_NOTE)
+    + r"\n  "
+    + re.escape(f"PERFORM pg_catalog.pg_advisory_xact_lock_shared({TREE_QUEUE}, pg_catalog.hashtext(")
+    + r"'(?:[^']|'')*'\)\);"
+)
+
 # A write that would lock more objects than this takes its whole type at once, unless the setting tree_lock_limit
 # says another number (a row of authz.settings, the owner's to write; 0: every tree write takes its whole type).
 # The number is of the write's first guess: its rows and what is stored below them
@@ -178,6 +214,7 @@ CREATE FUNCTION authz_int.tree_lock_all(p_type text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
 DECLARE v_narrow boolean; v_n bigint;
 BEGIN
+  {tree_queue_sql("p_type", True)}
   UPDATE authz_int.locks l SET n = l.n + 1 WHERE l.type = p_type RETURNING l.narrow INTO v_narrow;
   IF NOT FOUND THEN
     {gone}
@@ -517,7 +554,9 @@ END $k$;"""
         if reads:
             return
         text = re.sub(
-            r" \[AZ\d{3}\]|, HINT = 'rowstile help AZ\d{3}'", "", re.sub(r"\bline \d+", "line", "\n\n".join(sql))
+            r" \[AZ\d{3}\]|, HINT = 'rowstile help AZ\d{3}'",
+            "",
+            re.sub(r"\bline \d+", "line", TREE_QUEUE_LINES.sub("", "\n\n".join(sql))),
         )
         self.tree_keep[name] = (hashlib.sha256(text.encode()).hexdigest()[:32], sorted(set(tables)))
 
@@ -975,7 +1014,7 @@ DECLARE
   affected {pkt}[]; under text[]; hung text[]; held int[]; stripes boolean; asked bigint; taken bigint; short int;
   locked {pkt}[]; locked_under text[]; locked_hung text[]; seen {pkt}[]; most int;{" reach " + pkt + "[]; roots " + pkt + "[];" if both else ""}
 BEGIN
-  {start}
+  {start}{tree_queue(lit(t.name))}
   {opening}
     {rounds(wait, True)}
   ELSE

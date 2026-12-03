@@ -962,6 +962,7 @@ CREATE FUNCTION authz_int.tree_lock_all(p_type text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
 DECLARE v_narrow boolean; v_n bigint;
 BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(1919907700, pg_catalog.hashtext(p_type));
   UPDATE authz_int.locks l SET n = l.n + 1 WHERE l.type = p_type RETURNING l.narrow INTO v_narrow;
   IF NOT FOUND THEN
     PERFORM authz_int.tree_locks_gone();
