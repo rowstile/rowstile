@@ -81,6 +81,12 @@ KEYWORD_SQL = frozenset(KEYWORDS.values())
 LOCK_KEYS = "sync#keys"  # the lock row of groups and keys (no type is named so: a type's name holds no #)
 LOCK_WORK = "sync#work"  # after commit: the lock row of the worker, one at a time
 STRIPES = 4096  # the lock rows of the objects a commit works out and reads: each type:id's hash, modulo this
+# Before any of those lock rows, a commit's work takes its place in a queue: an advisory lock (these two numbers),
+# its own for work that locks every lock row (in REPEATABLE READ or SERIALIZABLE; a TRUNCATE), shared for the rest.
+# Postgres gives a row shared to a session that asks while another waits to update it, so works sharing what they
+# read one after another, each before the last ends, would keep work that locks every row waiting for good. Its lock
+# manager queues each lock asked for behind those asked for before that it conflicts with (as trees.TREE_QUEUE)
+SYNC_QUEUE = "1919907701, 0"
 # the types whose inheritance a sync line's readers are keyed by (`by folder`), rather than copied in
 By = frozenset[str]
 NO_BY: By = frozenset()
@@ -1119,6 +1125,7 @@ END $f$;"""
         return f"""  IF current_setting('transaction_isolation') IN ('repeatable read', 'serializable') THEN
     -- a snapshot older than another's index write: a serialization error, rather than readers worked out from
     -- what it can't see
+    PERFORM pg_catalog.pg_advisory_xact_lock({SYNC_QUEUE});
     PERFORM 1 FROM authz_int.sync_stripes s ORDER BY s.stripe FOR UPDATE;
     UPDATE authz_int.sync_stripes SET n = n;
     v_round := authz_int.sync_spread(v_tx, 0);
@@ -1129,7 +1136,13 @@ END $f$;"""
     -- rows of anything new are taken too, until there is none. A later pass may need a lock row below one it holds
     -- (or one it holds shared, now to write): taken out of order, two writers could wait on each other, so it takes
     -- those only if nobody holds them (NOWAIT); when one is held, it lets go of every lock row it took (the block's
-    -- subtransaction rolled back) and takes them all again, in order
+    -- subtransaction rolled back) and takes them all again, in order. First, outside that block, its place in the
+    -- queue (SYNC_QUEUE): its own when it changed every row of a type (a TRUNCATE), so that it locks every lock row
+    IF EXISTS (SELECT 1 FROM authz_int.sync_todo x WHERE x.txid = v_tx AND x.id = '*') THEN
+      PERFORM pg_catalog.pg_advisory_xact_lock({SYNC_QUEUE});
+    ELSE
+      PERFORM pg_catalog.pg_advisory_xact_lock_shared({SYNC_QUEUE});
+    END IF;
     LOOP
       BEGIN
         v_mode := array_fill(0, ARRAY[{STRIPES}]);

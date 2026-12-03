@@ -617,6 +617,40 @@ wait
   bad "three writers whose later looks meet" "$(cat "$T/b" "$T/c")"
 same "... and the index holds what authz.list gives"
 PSQL -c "UPDATE app.folders SET parent_id = 3 WHERE id = 4" -c "DELETE FROM authz.shares WHERE subject_id IN ('3', '6')"
+# work that locks every lock row (a writer in REPEATABLE READ; a TRUNCATE), waiting on one held shared, is not passed
+# by work that comes after it: Postgres gives a row shared to a session that asks while another waits to update it,
+# so works sharing what they read one after another, each before the last ends, would keep it waiting for good. Here
+# the first lock row is held shared by a session of the suite's; the writer in REPEATABLE READ waits on it, and a
+# share whose work takes none of the rows it holds or waits on comes after it
+race
+PGAPPNAME=authz_sync_a psql -X -q -d "$DB" > "$T/a" 2>&1 <<SQL &
+BEGIN;
+SELECT 1 FROM authz_int.sync_stripes WHERE stripe = 0 FOR SHARE;
+$HOLD;
+COMMIT;
+SQL
+held authz_sync_a
+PGAPPNAME=authz_sync_w psql -X -q -v ON_ERROR_STOP=1 -d "$DB" > "$T/w" 2>&1 <<SQL &
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+$(share file 13 6);
+COMMIT;
+SQL
+blocked authz_sync_w
+PGAPPNAME=authz_sync_b psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -c "$(share file 15 3)" > "$T/b" 2>&1 &
+third=$!
+until_waits authz_sync_b Lock & waiting=$!
+while kill -0 "$waiting" 2>/dev/null && kill -0 "$third" 2>/dev/null; do sleep 0.1; done
+# (the share done first: it didn't wait, and the wait for it to is over)
+kill -0 "$waiting" 2>/dev/null && kill "$waiting" 2>/dev/null
+if wait "$waiting"; then
+  ok "work that comes after work locking every lock row waits for it"
+else
+  bad "work passed work locking every lock row, waiting before it" "$(head -c 300 "$T/b")"
+fi
+go; wait
+[ ! -s "$T/w" ] && [ ! -s "$T/b" ] && ok "... and both shares commit" || bad "the shares after the wait" "$(cat "$T/w" "$T/b")"
+same "... and the index holds what authz.list gives"
+PSQL -c "DELETE FROM authz.shares WHERE subject_id IN ('3', '6')"
 
 # a move of a deep part: each folder in it has its readers worked out again, from its parent's, down the part; only
 # the parent the part hangs under has its own ancestors read in the closure table. What reads the part (below) and
