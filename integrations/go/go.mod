@@ -3,7 +3,7 @@ module github.com/rowstile/rowstile/integrations/go
 go 1.25.0
 
 require (
-	github.com/jackc/pgx/v5 v5.12.0
+	github.com/jackc/pgx/v5 v5.13.0
 	github.com/rowstile/rowstile/sdk/go v0.0.0
 )
 
