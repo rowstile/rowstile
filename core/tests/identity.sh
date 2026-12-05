@@ -421,7 +421,7 @@ check "... nor through the rules: viewing as alice, an UPDATE of her own file ch
 # the scope view-as carries refuses sharing too; without it (the owner's session sets the settings), only the
 # read-only check is left to refuse
 for call in "share('folder', 1, 'viewer', 'user', 4)" "unshare('folder', 1, 'viewer', 'org', 1, 'member')" \
-            "revoke_link('folder', 1, 'no such link')"; do
+            "revoke_link('folder', 1, 'no such link')" "cancel_request(0)"; do
   got=$(psql -X -q -At -d "$DB" -c "SET ROLE app_user" -c "SET authz.user_id = 5" -c "SET authz.acting_user = '1'" -c "SELECT authz.$call" 2>&1)
   case "$got" in *"this session is read-only"*) echo "ok    ... whatever the scopes: ${call%%(*} is refused as read-only";;
     *) echo "FAIL  ${call%%(*} while viewing as someone, no scope: $got"; fails=$((fails + 1));; esac

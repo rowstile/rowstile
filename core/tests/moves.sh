@@ -162,6 +162,9 @@ LOCKS=$(PSQL -c "SELECT c.oid::regclass FROM pg_class c WHERE c.relnamespace = '
 got=$(stopped "DELETE FROM $LOCKS WHERE type = 'folder'" "$NEW")
 [ "$got" = "$STOPPED" ] && echo "ok    a folder made while its type's lock rows go is refused, to try again" ||
   { echo "FAIL  a folder made without its lock rows: $got"; fails=$((fails + 1)); }
+got=$(stopped "DELETE FROM $LOCKS WHERE type = 'folder'" "UPDATE app.folders SET parent_id = 2000 WHERE id IN ($F, $G)")
+[ "$got" = "$STOPPED" ] && echo "ok    ... and two folders moved by one statement, the long way to their lock rows" ||
+  { echo "FAIL  two folders moved without their lock rows: $got"; fails=$((fails + 1)); }
 got=$(stopped "DELETE FROM authz_int.locks WHERE type = 'folder'" "$NEW")
 [ "$got" = "$STOPPED" ] && echo "ok    ... and one made while its type's own row goes" ||
   { echo "FAIL  a folder made without its type's row: $got"; fails=$((fails + 1)); }
