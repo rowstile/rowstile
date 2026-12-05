@@ -1040,14 +1040,15 @@ got="$got / $(SQ -c "SELECT authz.unshare('folder', '1', 'viewer', 'anyone', '')
   bad "anyone's relation" "$got"
 # ... and shares stored with another id before take '*' when applying, the one with '*' staying
 SQ -c "SELECT authz.share('folder', '1', 'viewer', 'anyone', '')" -c "ALTER TABLE authz.shares DISABLE TRIGGER authz_shares_canon" \
-   -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id, subject_relation) VALUES
-         ('folder', '1', 'viewer', 'anyone', '', ''), ('folder', '2', 'viewer', 'anyone', '', ''),
-         ('folder', '2', 'viewer', 'anyone', 'x', ''), ('folder', '2', 'viewer', 'anyone', '', 'member')" >/dev/null
+   -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id, subject_relation, created_by) VALUES
+         ('folder', '1', 'viewer', 'anyone', '', '', 'the later one'), ('folder', '2', 'viewer', 'anyone', '', '', NULL),
+         ('folder', '2', 'viewer', 'anyone', 'x', '', NULL), ('folder', '2', 'viewer', 'anyone', '', 'member', NULL)" >/dev/null
 before=$(anyone_ids)
 out=$(python3 cli/rowstile_cli.py --db "dbname=$SDB" apply "$T/wide.authz" --force 2>&1)
 got=$(psql -X -q -At -d "$SDB" -c "SELECT string_agg(object_id || ':' || subject_id || ':' || subject_relation, ' ' ORDER BY object_id) FROM authz.shares WHERE subject_type = 'anyone'")
-[ "$before" = "'' '*' '' '' 'x'" ] && [ "$out" = "$T/wide.authz: applied" ] && [ "$got" = "1:*: 2:*:" ] &&
-  ok "applying gives shares with anyone stored with another id the id '*' and no relation, two of one share kept once" ||
+got="$got $(psql -X -q -At -d "$SDB" -c "SELECT count(*) FROM authz.shares WHERE subject_type = 'anyone' AND created_by = 'the later one'")"
+[ "$before" = "'' '*' '' '' 'x'" ] && [ "$out" = "$T/wide.authz: applied" ] && [ "$got" = "1:*: 2:*: 0" ] &&
+  ok "applying gives shares with anyone stored with another id the id '*' and no relation, two of one share kept once (the one with '*')" ||
   bad "anyone's ids stored before" "$before, then $got: $out"
 SQ -c "DELETE FROM authz.shares WHERE object_id = '2' AND subject_type = 'anyone'" >/dev/null
 out=$(python3 cli/rowstile_cli.py --db "dbname=$SDB" apply example/docs.authz 2>&1)

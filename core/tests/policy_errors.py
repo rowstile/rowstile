@@ -1849,6 +1849,7 @@ TESTS = [
         "AZ502",
     ),
     ("a line that is none of a test's", 'test "t"\n  user 1 maybe share doc 1\n', "a test's lines are", 11, "AZ106"),
+    ("an id with no space before it", "test \"t\"\n  user 1 can share doc'1'\n", "a test's lines are", 11, "AZ106"),
     (
         "a scope the policy doesn't have",
         'test "t"\n  user 1 with scope files can share doc 1\n',

@@ -3,21 +3,21 @@
 # or taking away checks on purpose, write the new count here, or python3 tests/check_counts.py --write LOG.
 adversarial 129
 apply 179
-capitals 116
+capitals 120
 children 194
 cli 212
-concurrency 47
+concurrency 49
 confidence 66
 cookbook 103
 cuts half way 28
 cuts half way, every statement 31
 cuts half way, other policies 1
-devx 155
+devx 156
 docs 53
-governance 304
+governance 305
 hand answers 439
 hand answers, kept names 439
-identity 152
+identity 153
 interleavings 2088
 interleavings (read committed, boxes) 10
 interleavings (read committed, cross) 21
@@ -36,9 +36,9 @@ masks 40
 mcp 79
 migrate vs apply 110
 migrations 87
-moves 42
+moves 43
 multi scenario 119
-policy errors 316
+policy errors 317
 principals 137
 reference 35
 review 60
@@ -49,5 +49,5 @@ small policies 4
 studio 244
 sync index 294
 tools 45
-unit 799
+unit 800
 upgrade 71

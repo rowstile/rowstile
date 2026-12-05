@@ -155,6 +155,14 @@ reapply $T/governance.sql
 admin "shares dropped when the policy is applied (their row is gone) are recorded, with why" \
   "unshare|applying the policy: the row was deleted" \
   "SELECT action || '|' || reason FROM authz.audit WHERE object_id = '999' ORDER BY id DESC LIMIT 1"
+# ... that reason is the sweep's alone: a write after the policy in the same transaction (a tool that runs several
+# migrations in one) is recorded without it
+sed '${/^COMMIT;$/d}' $T/governance.sql > $T/governance_open.sql
+PGOPTIONS="-c client_min_messages=error" psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -f $T/governance_open.sql \
+  -c "INSERT INTO app.folder_team_access (folder_id, team_id, access) VALUES (6, 11, 'view')" -c "COMMIT" >/dev/null
+admin "... and a write after it, in the same transaction, without it" "relate|none" \
+  "SELECT action || '|' || coalesce(reason, 'none') FROM authz.audit WHERE object_id = '6' AND subject_id = '11' ORDER BY id DESC LIMIT 1"
+PSQL -c "DELETE FROM app.folder_team_access WHERE folder_id = 6" >/dev/null
 expect_code "the trail cannot be edited, even by an administrator" "42501: the audit trail cannot be changed" -c "RESET ROLE" -c "DELETE FROM authz.audit"
 expect_code "... or emptied" "42501: the audit trail cannot be changed" -c "RESET ROLE" -c "TRUNCATE authz.audit"
 expect_code "... or an entry changed" "42501: the audit trail cannot be changed" -c "RESET ROLE" -c "UPDATE authz.audit SET reason = 'nothing happened'"

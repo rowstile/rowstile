@@ -543,6 +543,7 @@ CREATE TABLE pr."owner list" (id serial PRIMARY KEY, "owner id" int REFERENCES p
 CREATE UNIQUE INDEX ON pr."User" (lower(email));          -- unique on an expression: no columns of its own
 CREATE TABLE pr.events (id int PRIMARY KEY, "userId" int REFERENCES pr."User") PARTITION BY RANGE (id);
 CREATE TABLE pr.events_low PARTITION OF pr.events FOR VALUES FROM (0) TO (1000);
+CREATE VIEW pr.post_list AS SELECT id, "authorId" FROM pr."Post";   -- a view, and the sequences: no tables
 SQL
 mkdir -p "$T/n"
 out=$(cd "$T/n" && python3 "$OLDPWD/cli/rowstile_cli.py" --db "dbname=${DB}_names" init --schema pr 2>&1)
@@ -551,6 +552,7 @@ case "$draft" in *'type user = pr.User'*'author : user = authorId'*'viewer : use
   ok "a draft of a schema with capitals and awkward names: quoted where SQL reads it, the rest left out and said";; *) bad "draft names" "$out $draft";; esac
 case "$draft" in *events_low*) bad "the draft names a partition" "$draft";; *'= pr.events'*) ok "... a partitioned table its type, its partitions none";;
   *) bad "the draft of a partitioned table" "$draft";; esac
+case "$draft" in *post_list*|*_seq*) bad "the draft names a view or a sequence" "$draft";; *) ok "... and no view or sequence";; esac
 case "$out" in *"(app_user) "*$'\n'"     No role is granted the tables yet: if your app's is another, name it on the policy's app role line."*)
   ok "... and with no role granted the tables, says the app role is app_user for want of another";; *) bad "init with no role granted the tables" "$out";; esac
 out=$(cd "$T/n" && python3 "$OLDPWD/cli/rowstile_cli.py" check 2>&1); rc=$?

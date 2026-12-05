@@ -149,11 +149,12 @@ out=$(CLI push 2>&1); rc=$?
 case "$out" in *"isn't marked as a development database"*"[AZ610]"*"rowstile push --development"*) [ $rc -ne 0 ] &&
   ok "a database the migrations set up isn't pushed to until someone marks it as a development database" || bad "push rc" "$rc";;
   *) bad "push to an unmarked database" "$out";; esac
-PSQL -c "INSERT INTO authz.settings VALUES ('development', 'false')" >/dev/null
+PSQL -c "INSERT INTO authz.settings VALUES ('development', 'false'), ('another_setting', 'true')" >/dev/null
 out=$(CLI push 2>&1); rc=$?
 case "$out" in *"isn't marked as a development database"*"[AZ610]"*) [ $rc -ne 0 ] &&
-  ok "... nor while its mark says false" || bad "push with the mark false: rc" "$rc";;
+  ok "... nor while its mark says false, another setting saying true" || bad "push with the mark false: rc" "$rc";;
   *) bad "push with the mark false" "$out";; esac
+PSQL -c "DELETE FROM authz.settings WHERE key = 'another_setting'" >/dev/null
 out=$(CLI push --development 2>&1); case "$out" in *"policy.authz: pushed") ok "push --development marks it, and brings it along with the migration it would write";; *) bad "push" "$out";; esac
 [ "$(PSQL -c "SET authz.user_id = 1" -c "SELECT authz.can('file', 11, 'print')")" = t ] && ok "... the new permission is there" || bad "pushed permission"
 out=$(CLI push 2>&1); case "$out" in *"policy.authz: unchanged") ok "push again: unchanged";; *) bad "push again" "$out";; esac

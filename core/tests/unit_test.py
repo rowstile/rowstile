@@ -3280,6 +3280,7 @@ class Command(unittest.TestCase):
             {"doc": ["view"]}, {"doc": {"viewer": ["user", "team#member"]}}, ["read"], "p", False
         )
         self.assertIn('    "doc" => { "viewer" => ["user", "team#member"].freeze }.freeze,\n', shared)
+        self.assertIn('  PERMISSIONS = {\n    "doc" => ["view"].freeze,\n  }.freeze\n', shared)
         self.assertIn('  SCOPES = ["read"].freeze\n', shared)
 
     def folder(self, files: dict[str, str]) -> str:
@@ -4717,6 +4718,24 @@ class Migrations(unittest.TestCase):
         self.assertNotIn("CREATE TRIGGER", ms[0].sql)
         self.assertIn("$authz_catch_up$", ms[1].sql)
         self.assertEqual(len(database.migrations(new, {}, self.lock(self.text), two_phase=False)), 1)
+
+    def test_a_name_from_what_changed(self) -> None:
+        # the name may be a function of the last migration's summary: each migration then carries what it gives
+        new = replaced(
+            self.text, "can view  = edit or viewer or (parent.view and {inherit})", "can view  = edit or viewer"
+        )
+        summaries: list[list[str]] = []
+
+        def named(summary: list[str]) -> str:
+            summaries.append(summary)
+            return "from_the_change"
+
+        ms = database.migrations(new, {}, self.lock(self.text), named)
+        self.assertEqual(summaries, [ms[-1].summary])
+        for m in ms:
+            self.assertIn(": from_the_change", m.sql.splitlines()[0])
+        kept = database.migrations(new, {}, self.lock(self.text), lambda _: "policy")
+        self.assertEqual([m.sql for m in kept], [m.sql for m in database.migrations(new, {}, self.lock(self.text))])
 
     def test_file_names(self) -> None:
         import migrations
