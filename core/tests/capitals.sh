@@ -18,7 +18,7 @@ T=$(mktemp -d)
 # whatever way the suite ends: its databases, the role it made, its files
 cleanup() {
   if [ -z "${KEEP:-}" ]; then
-    for d in "$DB" "$DB2" authz_capitals_link authz_capitals_approle authz_capitals_roles authz_capitals_accents authz_capitals_cross authz_capitals_sync; do
+    for d in "$DB" "$DB2" authz_capitals_link authz_capitals_approle authz_capitals_roles authz_capitals_accents authz_capitals_cross authz_capitals_sync authz_capitals_moved authz_capitals_trees; do
       dropdb --force --if-exists "$d" 2>/dev/null
     done
     psql -X -q -d postgres -c 'DROP ROLE IF EXISTS "AppUser"' >/dev/null 2>&1
@@ -632,6 +632,52 @@ got=$(psql -X -q -At -d "$DB6" -c "SET authz.user_id = 2" -c "SELECT concat_ws('
 [ "$got" = "t,t,f" ] && ok "can: bo views her folder and Team 1 inside it, not Team 2" || bad "can across Folder and Team" "$got"
 [ -z "${KEEP:-}" ] && dropdb "$DB6"
 
+echo "-- a rule on the row after, on a partitioned table named with a capital"
+# Job has a generated column, so the rule's trigger runs after the update; a row the update puts in another partition
+# has no AFTER UPDATE row trigger, and the statement's trigger asks the rule of it, finding Job by its quoted name
+DB8=authz_capitals_moved
+dropdb --if-exists "$DB8" 2>/dev/null; createdb "$DB8" || exit 1; schema "$DB8" || exit 1
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB8" \
+  -c "CREATE TABLE \"Job\" (id integer NOT NULL, state text NOT NULL DEFAULT 'open', \"ownerId\" integer REFERENCES \"User\",
+        done boolean GENERATED ALWAYS AS (state = 'done') STORED, PRIMARY KEY (id, state)) PARTITION BY LIST (state)" \
+  -c "CREATE TABLE \"Job_open\" PARTITION OF \"Job\" FOR VALUES IN ('open', 'late')" \
+  -c "CREATE TABLE \"Job_done\" PARTITION OF \"Job\" FOR VALUES IN ('done')" \
+  -c 'GRANT SELECT, UPDATE ON "Job" TO app_user' -c "INSERT INTO \"Job\" (id, \"ownerId\") VALUES (1, 1), (2, 1)" >/dev/null
+printf '%s\n' "type job = public.Job (id int)" "  owner  : user = ownerId" "  viewer : user shared by manage" "  can manage = owner" \
+  "  can view = manage or viewer" "rules public.Job" "  select : view" "  update : view" "  update state after : manage" |
+  cat tests/prisma.authz - > "$T/moved.authz"
+run --db "dbname=$DB8" apply "$T/moved.authz"
+case "$out" in *"moved.authz: applied") ;; *) bad "apply with Job" "$out";; esac
+psql -X -q -d "$DB8" -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id) VALUES ('job', '1', 'viewer', 'user', '2')" >/dev/null
+got=$(psql -X -q -At -d "$DB8" -c "SET ROLE app_user" -c "SET authz.user_id = 2" -c "UPDATE \"Job\" SET state = 'done' WHERE id = 1" 2>&1 | head -1)
+[ "$got" = "ERROR:  changing state of public.Job 1 needs: manage" ] &&
+  ok "a row put in another partition of Job: the rule on the row after is asked of it, and refuses" || bad "the moved row's rule on Job" "$got"
+got=$(psql -X -q -At -d "$DB8" -c "SET ROLE app_user" -c "SET authz.user_id = 1" -c "WITH u AS (UPDATE \"Job\" SET state = 'done' WHERE id = 2 RETURNING 1) SELECT count(*) FROM u" \
+  -c "SELECT tableoid::regclass FROM \"Job\" WHERE id = 2" 2>&1 | paste -sd' ')
+[ "$got" = '1 "Job_done"' ] && ok "... and lets its owner move it" || bad "the owner's move of a Job" "$got"
+[ -z "${KEEP:-}" ] && dropdb "$DB8"
+
+echo "-- a type named with a capital, with two trees: one trigger function for a statement on its table"
+# edit comes down from the parent alone, view from the parent and from the folders a folder is shown in: two trees,
+# whose row triggers call the type's one function by its quoted name
+DB9=authz_capitals_trees
+dropdb --if-exists "$DB9" 2>/dev/null; createdb "$DB9" || exit 1; schema "$DB9" || exit 1
+printf '%s\n' "app role app_user" "type user = public.User (id int)" "type Folder = public.Folder (id int)" "  owner  : user = ownerId" \
+  "  parent : Folder = parentId" "  shown  : Folder shared by edit" "  can edit = owner or parent.edit" \
+  "  can view = edit or parent.view or shown.view" > "$T/trees.authz"
+run --db "dbname=$DB9" apply "$T/trees.authz"
+case "$out" in *"trees.authz: applied") ;; *) bad "apply with two trees of Folder" "$out";; esac
+psql -X -q -v ON_ERROR_STOP=1 -d "$DB9" -c "INSERT INTO \"Folder\" (id, name, \"ownerId\") VALUES (11, 'top', 1), (13, 'side', 3)" \
+  -c "INSERT INTO \"Folder\" (id, name, \"ownerId\", \"parentId\") VALUES (12, 'sub', 2, 11)" \
+  -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id) VALUES ('Folder', '12', 'shown', 'Folder', '13')" >/dev/null
+seen() { psql -X -q -At -d "$DB9" -c "SELECT string_agg(w, ',' ORDER BY w) FROM authz.who('Folder', '12', 'view') w" 2>&1; }
+before=$(seen)
+psql -X -q -d "$DB9" -c "UPDATE \"Folder\" SET \"parentId\" = NULL WHERE id = 12" -c "DELETE FROM \"Folder\" WHERE id = 13" >/dev/null 2>&1
+got="$before / $(seen) / $(psql -X -q -At -d "$DB9" -c "SELECT authz.verify()" 2>&1)"
+[ "$got" = "1,2,3 / 2 / t" ] && ok "Folder's two trees follow a move and a delete, through the type's one trigger function" ||
+  bad "two trees of Folder" "$got: $out"
+[ -z "${KEEP:-}" ] && dropdb "$DB9"
+
 echo "-- the sync index over a table named with capitals"
 # lint finds the governed tables by their quoted names: Folder, given to the sync role (by the superuser: the owner
 # may give a table only to a role it may act as)
@@ -643,8 +689,11 @@ dropdb --if-exists "$DB7" 2>/dev/null; createdb "$DB7" || exit 1; schema "$DB7" 
 # Tag, keyed by a column named with a capital, is mirrored (for PowerSync): its rows, each with its readers
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB7" -c 'CREATE TABLE "Tag" ("tagId" integer PRIMARY KEY, "ownerId" integer NOT NULL REFERENCES "User")' \
   -c 'CREATE INDEX ON "Tag" ("ownerId")' -c 'GRANT SELECT, INSERT, UPDATE, DELETE ON "Tag" TO app_user' \
-  -c 'INSERT INTO "Tag" VALUES (7, 1), (8, 2)' >/dev/null
-printf '%s\n' "type tag = public.Tag (tagId int)" "  owner : user = ownerId" "  can view = owner" "rules public.Tag" "  select : view" \
+  -c 'INSERT INTO "Tag" VALUES (7, 1), (8, 2)' \
+  -c 'CREATE TABLE "TagFolder" ("tagId" integer REFERENCES "Tag", "folderId" integer REFERENCES "Folder", PRIMARY KEY ("tagId", "folderId"))' \
+  -c 'CREATE INDEX ON "TagFolder" ("folderId")' -c 'GRANT SELECT ON "TagFolder" TO app_user' >/dev/null
+printf '%s\n' "type tag = public.Tag (tagId int)" "  owner : user = ownerId" "  folder : folder = public.TagFolder(tagId -> folderId)" \
+  "  can view = owner or folder.view" "rules public.Tag" "  select : view" \
   "sync role authz_capitals_sync" "sync public.Folder : view" "sync public.Note : view" "sync public.Tag : view mirrored" | cat tests/prisma.authz - > "$T/synced.authz"
 run --db "dbname=$DB7" apply "$T/synced.authz"
 case "$out" in *"synced.authz: applied") ;; *) bad "apply with Folder synced" "$out";; esac
@@ -655,11 +704,20 @@ psql -X -q -d "$DB7" -c 'UPDATE "Tag" SET "ownerId" = 3 WHERE "tagId" = 8' >/dev
 got=$(psql -X -q -At -d "$DB7" -c 'SELECT readers FROM authz_sync.tag__mirror WHERE "tagId" = 8' -c "SELECT authz.sync_verify()" 2>&1 | paste -sd' ')
 [ "$got" = '["user:3"] t' ] && ok "... its owner changed: the mirror row's readers follow, and the index matches a rebuild (sync_verify reads Tag by its quoted name)" ||
   bad "the mirror of Tag after a change, and sync_verify" "$got"
-# a folder shared: the notes in it, which name it in a column of Note's, are worked out again (Note read by its quoted name)
+# a folder shared: the notes in it, which name it in a column of Note's, are worked out again (Note read by its quoted
+# name), and the tags in it, which TagFolder links to it (TagFolder read by its quoted name)
+psql -X -q -d "$DB7" -c 'INSERT INTO "TagFolder" VALUES (7, 4)' >/dev/null
 got=$(psql -X -q -At -d "$DB7" -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id) VALUES ('folder', '4', 'viewer', 'user', '3')" \
   -c "SELECT EXISTS (SELECT 1 FROM authz_sync.note__readers r JOIN authz_sync.keys k ON k.key = r.key WHERE r.id = 3 AND k.principal_type = 'user' AND k.principal_id = '3')" \
-  -c "SELECT authz.sync_verify()" 2>&1 | paste -sd' ')
-[ "$got" = 't t' ] && ok "a folder shared: the readers of the notes in it follow, through the column that names it" || bad "a note's readers after its folder is shared" "$got"
+  -c "SELECT readers::jsonb ? 'user:3' FROM authz_sync.tag__mirror WHERE \"tagId\" = 7" -c "SELECT authz.sync_verify()" 2>&1 | paste -sd' ')
+[ "$got" = 't t t' ] && ok "a folder shared: the readers of the notes in it follow, through the column that names it, and of the tags, through the link table" ||
+  bad "a note's and a tag's readers after its folder is shared" "$got"
+# a table that inherits from Tag, emptied: the rows stored there leave the mirror (found by the key named with a capital)
+got=$(psql -X -q -At -d "$DB7" -c 'CREATE TABLE "TagArchive" () INHERITS ("Tag")' 2>&1)
+run --db "dbname=$DB7" apply "$T/synced.authz"
+got="$got$(psql -X -q -At -d "$DB7" -c 'INSERT INTO "TagArchive" VALUES (9, 1)' -c 'TRUNCATE "TagArchive"' \
+  -c 'SELECT string_agg("tagId"::text, $$ $$ ORDER BY "tagId") FROM authz_sync.tag__mirror' -c "SELECT authz.sync_verify()" 2>&1 | paste -sd' ')"
+[ "$got" = '7 8 t' ] && ok "... a table that inherits from Tag emptied: its rows leave the mirror" || bad "TRUNCATE of a table under Tag" "$got: $out"
 if [ -n "${PGSUPERUSER:-}" ]; then
   psql -X -q -U "$PGSUPERUSER" -d "$DB7" -c 'ALTER TABLE "Folder" OWNER TO authz_capitals_sync' >/dev/null
   got=$(psql -X -q -At -d "$DB7" -c "SELECT object FROM authz.lint() WHERE severity = 'error' AND problem LIKE 'is owned by the sync role%'")

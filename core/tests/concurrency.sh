@@ -45,6 +45,22 @@ go; wait
 expect_in_a "the late writer gets a serialization error (the app retries)" "could not serialize access"
 check "inheritance tables match a rebuild" "SELECT authz.verify()"
 check "no stale folder 60" "SELECT NOT EXISTS (SELECT 1 FROM app.folders WHERE id = 60)"
+# ... moved by a write that takes the whole type (the limit at 0, in its own transaction alone): it updates the type's
+# row, which the one row's write shares at this level, so the late writer fails the same way
+reset
+PGAPPNAME=authz_conc_a psql -X -q -d "$DB" > "$out" 2>&1 <<SQL &
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM app.folders;   -- snapshot taken here
+$HOLD;
+INSERT INTO app.folders (id, org_id, parent_id, owner_id, name) VALUES (60, 1, 4, 1, 'under Design');
+COMMIT;
+SQL
+held authz_conc_a
+psql -X -q -d "$DB" -c "BEGIN" -c "INSERT INTO authz.settings VALUES ('tree_lock_limit', '0')" \
+  -c "UPDATE app.folders SET parent_id = 20 WHERE id = 4" -c "DELETE FROM authz.settings WHERE key = 'tree_lock_limit'" -c "COMMIT"
+go; wait
+expect_in_a "... and so after a move that took the whole type" "could not serialize access"
+check "inheritance tables match a rebuild" "SELECT authz.verify()"
 
 echo "-- 2. REPEATABLE READ: two moves that together would make a loop"
 reset
