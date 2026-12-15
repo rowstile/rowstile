@@ -351,6 +351,12 @@ got=$(PSQL -c "BEGIN" -c "INSERT INTO authz.shares (object_type, object_id, rela
   -c "SELECT authz.announce_timed_shares()" -c "$(fed $POS share_ended)" -c "ROLLBACK" | tr '\n' '|')
 [ "$got" = "1|file 14|" ] && echo "ok    ... and a share ending at the very moment it runs has ended: announced then, not left for a later call that starts after it" ||
   { echo "FAIL  a share ending as announce_timed_shares runs: $got"; fails=$((fails + 1)); }
+# a share that begins as another of its type ends: each object is announced with its own cause
+got=$(PSQL -c "BEGIN" -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id, expires_at) VALUES ('file', '14', 'viewer', 'user', '6', now())" \
+  -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id, starts_at) VALUES ('file', '12', 'viewer', 'user', '6', now())" \
+  -c "SELECT authz.announce_timed_shares()" -c "$(fed $POS share_ended)" -c "$(fed $POS share_started)" -c "ROLLBACK" | tr '\n' '|')
+[ "$got" = "2|file 14|file 12|" ] && echo "ok    ... and one that begins then, on another file, is announced as begun alone, not as ended" ||
+  { echo "FAIL  a share beginning as another of its type ends: $got"; fails=$((fails + 1)); }
 # a clock set back: a run ahead of now (what one under the clock before left behind) hides nothing that ends later
 PSQL -c "INSERT INTO authz.settings VALUES ('timed_shares_to', '2100-01-01T00:00:00Z') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value" \
      -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id, expires_at)
