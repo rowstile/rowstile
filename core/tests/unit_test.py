@@ -5302,8 +5302,10 @@ class Review(unittest.TestCase):
         widened = replaced(
             self.text, "  viewer : user, team#member shared\n", "  viewer : user, team#member, anyone shared\n"
         )
-        flags = {f["why"] for f in self.run_review(widened)["risk"]}
-        self.assertIn("access widened", flags)
+        self.assertEqual(
+            [f["flag"] for f in self.run_review(widened)["risk"] if f["why"] == "access widened"],
+            ["`file.viewer` now reaches anyone (shared)"],
+        )
         # a relation people can newly share is flagged once, however many kinds of subjects it may be shared with
         shared = replaced(
             self.text,

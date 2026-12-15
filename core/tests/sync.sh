@@ -59,9 +59,11 @@ refused() {
   elif echo "$said" | grep -qF -- "$3"; then ok "$1"; else bad "$1" "$said"; fi
 }
 
+# what a run killed before its cleanup left goes first, the databases before the role their grants name
+for d in "$DB" "$FORMS" "$KEYED" "$LINKED"; do dropdb --force --if-exists "$d" 2>/dev/null; done
 psql -X -q -d postgres -c "DO \$r\$ BEGIN CREATE ROLE $ROLE; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END \$r\$;" >/dev/null
 psql -X -q -d postgres -c "DROP ROLE IF EXISTS $OTHER" -c "CREATE ROLE $OTHER" >/dev/null || exit 1
-dropdb --if-exists "$DB" 2>/dev/null; createdb "$DB" || exit 1
+createdb "$DB" || exit 1
 PSQL -f example/app_schema.sql >/dev/null || exit 1
 DOCS=$(cat example/docs.authz)
 SYNCED="$DOCS
@@ -334,7 +336,11 @@ PSQL -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_typ
 apply "$SYNCED"
 case "$out" in *"shares with a caveat give nothing"*) bad "a warning of shares with a caveat, where none has one" "$out";;
   *) ok "applying where a share is made, and none has a caveat, warns of none the index can't give";; esac
-PSQL -c "DELETE FROM authz.shares WHERE object_type = 'file' AND object_id = '13' AND subject_id = '6'"
+PSQL -c "INSERT INTO authz.shares (object_type, object_id, relation, subject_type, subject_id) VALUES ('file', '13', 'viewer', 'link', 'l13')" >/dev/null
+apply "$SYNCED"
+case "$out" in *"1 share links give nothing through the sync index"*) ok "... and where a share of a synced relation is a share link, warns of it";;
+  *) bad "a warning of a share link on a synced relation" "$out";; esac
+PSQL -c "DELETE FROM authz.shares WHERE object_type = 'file' AND object_id = '13' AND subject_id IN ('6', 'l13')"
 apply "$SYNCED"
 check "applying again takes back the privilege on the index the policy doesn't give" \
   "SELECT NOT has_table_privilege('$ROLE', 'authz_sync.keys', 'INSERT')"

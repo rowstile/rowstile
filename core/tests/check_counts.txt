@@ -3,7 +3,7 @@
 # or taking away checks on purpose, write the new count here, or python3 tests/check_counts.py --write LOG.
 adversarial 129
 apply 179
-capitals 120
+capitals 123
 children 194
 cli 212
 concurrency 49
@@ -14,7 +14,7 @@ cuts half way, every statement 31
 cuts half way, other policies 1
 devx 156
 docs 53
-governance 305
+governance 306
 hand answers 439
 hand answers, kept names 439
 identity 153
@@ -43,11 +43,11 @@ principals 137
 reference 35
 review 60
 scenario 95
-scim 280
+scim 282
 signed sessions 122
 small policies 4
 studio 244
-sync index 294
+sync index 295
 tools 45
 unit 800
 upgrade 71

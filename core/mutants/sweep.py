@@ -385,6 +385,9 @@ class Shard:
             notes.append(f"{stale} __pycache__ found before it, deleted")
         t = time.time()
         order = [s for s in self.stats.order(q["selected"]) if s not in self.broken]
+        skipped = sorted(self.broken.intersection(q["selected"]))
+        if skipped:  # a survivor these might catch: say so, or it reads as one no suite catches
+            notes.append(f"not run, red unmutated on this runner: {', '.join(skipped)}")
         caught = "MISSED"
         mutated = text.replace(m.old, m.new, 1)
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
