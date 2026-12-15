@@ -689,14 +689,20 @@ psql -X -q -v ON_ERROR_STOP=1 -d "$DB10" \
   -c 'GRANT SELECT, UPDATE ON "Board" TO app_user' -c 'GRANT SELECT ON "BoardFolder" TO app_user' \
   -c 'INSERT INTO "Board" VALUES (1, 1, 1)' -c 'INSERT INTO "BoardFolder" VALUES (1, 4)' \
   -c 'CREATE TABLE "BoardArchive" () INHERITS ("Board")' -c 'INSERT INTO "BoardArchive" VALUES (2, 1, NULL)' >/dev/null
-printf '%s\n' "type board = public.Board (id int)" "  owner  : user = ownerId" "  crew   : team#member = teamId" \
+# (a policy of its own, small: each permission it has is asked below, through authz.can, authz.explain and authz.who)
+printf '%s\n' "app role app_user" "type user = public.User (id int)" "type team = public.Team (id int)" \
+  "  member : user = public.TeamMember(teamId -> userId)" "type folder = public.Folder (id int)" "  owner : user = ownerId" \
+  "  can edit = owner" "type board = public.Board (id int)" "  owner  : user = ownerId" "  crew   : team#member = teamId" \
   "  folder : folder = public.BoardFolder(boardId -> folderId)" "  viewer : user shared by view" \
-  "  can view = owner or crew or folder.view or viewer" \
-  "rules public.Board" "  select : view" "  update : owner or folder.edit" | cat tests/prisma.authz - > "$T/board.authz"
+  "  can view = owner or crew or folder.edit or viewer" \
+  "rules public.Board" "  select : view" "  update : owner or folder.edit" > "$T/board.authz"
 run --db "dbname=$DB10" apply "$T/board.authz"
 case "$out" in *"board.authz: applied") ;; *) bad "apply with Board" "$out";; esac
-got=$(psql -X -q -At -d "$DB10" -c "SELECT string_agg(w, ',' ORDER BY w) FROM authz.who('board', '1', 'view') w" 2>&1)
-[ "$got" = "1,2,3" ] && ok "who reads a board: its owner, the members of the team its column teamId names, and who reads its folder" ||
+got=$(psql -X -q -At -d "$DB10" -c "SELECT string_agg(w, ',' ORDER BY w) FROM authz.who('board', '1', 'view') w" \
+  -c "SELECT string_agg(w, ',' ORDER BY w) FROM authz.who('folder', '4', 'edit') w" \
+  -c "SET ROLE app_user" -c "SET authz.user_id = 3" -c "SELECT authz.can('board', '1', 'view') AND NOT authz.can('folder', '4', 'edit')" \
+  -c "SELECT string_agg(left(l, 3), ',') FROM ((SELECT l FROM authz.explain('board', '1', 'view') l LIMIT 1) UNION ALL (SELECT l FROM authz.explain('folder', '4', 'edit') l LIMIT 1)) x" 2>&1 | paste -sd' ')
+[ "$got" = "1,2,3 2 t yes,no " ] && ok "who reads a board: its owner, the members of the team its column teamId names, and who edits its folder" ||
   bad "who of a board" "$got"
 got=$(psql -X -q -d "$DB10" -c "SET ROLE app_user" -c "SET authz.user_id = 1" -c 'UPDATE "Board" SET "ownerId" = 2 WHERE id = 1' 2>&1)
 case "$got" in *"no explanation"*) bad "a refused change to a board, explained" "$got";;
