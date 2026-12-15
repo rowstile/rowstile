@@ -708,6 +708,9 @@ got=$(psql -X -q -d "$DB10" -c "SET ROLE app_user" -c "SET authz.user_id = 1" -c
 case "$got" in *"no explanation"*) bad "a refused change to a board, explained" "$got";;
   *"folder.edit"*) ok "... its owner giving it away is refused, and the refusal follows BoardFolder to the folder";;
   *) bad "a refused change to a board, explained" "$got";; esac
+got=$(psql -X -q -At -d "$DB10" -c "SET ROLE app_user" -c "SET authz.user_id = 2" \
+  -c "SELECT '  yes  folder.edit' = ANY (authz.explain_rule('public.Board', 'update', '1'))" 2>&1)
+[ "$got" = t ] && ok "... and the folder's owner may update it: explain_rule says so, through BoardFolder" || bad "explain_rule of a board's update" "$got"
 # a pending request for the board stored in BoardArchive, emptied: it is cancelled. BoardArchive is the only table
 # under another here (nothing is partitioned, whose indexes would be too), so the trigger finds it by Board's oid alone
 got=$(psql -X -q -At -d "$DB10" -c "SET ROLE app_user" -c "SET authz.user_id = 3" -c "SELECT authz.request_access('board', '2', 'viewer', 'to see it')" \
