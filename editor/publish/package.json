@@ -8,7 +8,7 @@
   },
   "overrides": {
     "@azure/msal-node": "^7.1.0",
-    "glob": "^14.0.7",
+    "glob": "^14.0.9",
     "minimatch": "^11.0.10"
   }
 }
