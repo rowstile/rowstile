@@ -15,11 +15,11 @@
     <maven.compiler.release>21</maven.compiler.release>
     <!-- the SDK, as sdk/java builds and installs it (test.sh) -->
     <rowstile.version>0.1.0-dev</rowstile.version>
-    <kotlin.version>2.4.21</kotlin.version>
+    <kotlin.version>2.5.0</kotlin.version>
     <!-- the compiler in Maven's own process: no daemon left behind, none to connect to -->
     <kotlin.compiler.daemon>false</kotlin.compiler.daemon>
-    <ktor.version>3.6.1</ktor.version>
-    <exposed.version>1.6.1</exposed.version>
+    <ktor.version>3.6.3</ktor.version>
+    <exposed.version>1.6.2</exposed.version>
     <flyway.version>12.11.0</flyway.version>
     <postgresql.version>42.7.15</postgresql.version>
     <!-- what Flyway's own commands migrate (test.sh): the owner's URL, which the environment gives -->
@@ -232,7 +232,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.6.1</version>
+        <version>3.7.0</version>
         <configuration>
           <forkCount>2</forkCount>
           <reuseForks>true</reuseForks>
