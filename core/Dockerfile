@@ -14,8 +14,8 @@
 # each); PG_MAJOR picks one, and BuildKit builds only that one. Another version (a beta) has no stage here: ci.sh
 # names its image for it (--build-context pg19beta4=docker-image://postgres:19beta4).
 ARG PG_MAJOR=16
-FROM postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9 AS pg16
-FROM postgres:17@sha256:846a7ddaa67a4b354ae1d21087b683901aa6113a4ed626d3787cfbf6c85e3e07 AS pg17
+FROM postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084 AS pg16
+FROM postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57 AS pg17
 FROM postgres:18@sha256:b9f6b8ff03b62f3cfd9d9ba3fe56226a9991c79d3fb46fd46536263bf02be553 AS pg18
 FROM pg${PG_MAJOR}
 ARG COVERAGE=
